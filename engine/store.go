@@ -1,13 +1,16 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 )
 
 // DefinitionStore holds immutable Definition snapshots validated against a KindRegistry.
 type DefinitionStore struct {
+	mu        sync.RWMutex
 	registry  *KindRegistry
 	snapshots map[string]Snapshot
 }
@@ -25,17 +28,17 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 	if def.APIVersion != APIVersionV1 {
 		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/apiVersion", fmt.Sprintf("unsupported apiVersion %q; expected %q", def.APIVersion, APIVersionV1))
 	}
-	if strings.TrimSpace(def.Kind) == "" {
-		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/kind", "definition kind is required")
+	if err := validateIdentifier(def.Kind, "definition kind", CodeDefInvalid, def.Ref().String(), "/kind"); err != nil {
+		return Snapshot{}, err
 	}
 	if def.Kind == KindType || def.Kind == OverlayType {
 		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/kind", fmt.Sprintf("%q is a meta-kind, not a definition kind", def.Kind))
 	}
-	if strings.TrimSpace(def.Metadata.ID) == "" {
-		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/metadata/id", "definition metadata.id is required")
+	if err := validateIdentifier(def.Metadata.ID, "definition metadata.id", CodeDefInvalid, def.Ref().String(), "/metadata/id"); err != nil {
+		return Snapshot{}, err
 	}
-	if strings.TrimSpace(def.Metadata.Version) == "" {
-		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/metadata/version", "definition metadata.version is required")
+	if err := validateIdentifier(def.Metadata.Version, "definition metadata.version", CodeDefInvalid, def.Ref().String(), "/metadata/version"); err != nil {
+		return Snapshot{}, err
 	}
 	if def.Metadata.Version == "latest" {
 		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/metadata/version", "definition version \"latest\" is not allowed")
@@ -43,7 +46,10 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 
 	ref := def.Ref()
 	key := ref.String()
-	if _, exists := s.snapshots[key]; exists {
+	s.mu.RLock()
+	_, exists := s.snapshots[key]
+	s.mu.RUnlock()
+	if exists {
 		return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
 	}
 
@@ -56,10 +62,15 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 
-	canonSpec, err := CanonicalizeRaw(def.Spec)
+	specObj, err := DecodeJSONObject(def.Spec)
+	if err != nil {
+		return Snapshot{}, wrapError(CodeDefInvalid, key, "/spec", "definition spec must be a JSON object", err)
+	}
+	canonBytes, err := CanonicalMarshal(specObj)
 	if err != nil {
 		return Snapshot{}, wrapError(CodeDefInvalid, key, "/spec", "failed to canonicalize spec JSON", err)
 	}
+	canonSpec := json.RawMessage(canonBytes)
 
 	storedDef := Definition{
 		APIVersion: def.APIVersion,
@@ -78,14 +89,18 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 		KindVersion: kindVersion,
 		ContentHash: hash,
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.snapshots[key]; exists {
+		return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
+	}
 	s.snapshots[key] = snap
 	return cloneSnapshot(snap), nil
 }
 
 func (s *DefinitionStore) resolveKindVersion(def Definition) (string, *CompiledSchema, error) {
 	artifact := def.Ref().String()
-	kindVer := strings.TrimSpace(def.Metadata.KindVersion)
-	if kindVer == "" {
+	if strings.TrimSpace(def.Metadata.KindVersion) == "" {
 		return "", nil, newError(
 			CodeDefMissingKindVersion,
 			artifact,
@@ -93,14 +108,20 @@ func (s *DefinitionStore) resolveKindVersion(def Definition) (string, *CompiledS
 			"definition metadata.kindVersion is required to pin the exact Kind schema version",
 		)
 	}
-	if kindVer == "latest" {
+	if err := validateIdentifier(def.Metadata.KindVersion, "definition metadata.kindVersion", CodeDefInvalid, artifact, "/metadata/kindVersion"); err != nil {
+		return "", nil, err
+	}
+	if def.Metadata.KindVersion == "latest" {
 		return "", nil, newError(CodeDefInvalid, artifact, "/metadata/kindVersion", "kindVersion \"latest\" is not allowed")
 	}
-	_, compiled, err := s.registry.Get(def.Kind, kindVer)
+	if s.registry == nil {
+		return "", nil, newError(CodeKindNotFound, fmt.Sprintf("%s@%s", def.Kind, def.Metadata.KindVersion), "", "kind registry is nil")
+	}
+	_, compiled, err := s.registry.Get(def.Kind, def.Metadata.KindVersion)
 	if err != nil {
 		return "", nil, err
 	}
-	return kindVer, compiled, nil
+	return def.Metadata.KindVersion, compiled, nil
 }
 
 // Get retrieves an immutable snapshot clone by exact Reference.
@@ -108,7 +129,9 @@ func (s *DefinitionStore) Get(ref Reference) (Snapshot, error) {
 	if err := ref.Validate(ref.String(), ""); err != nil {
 		return Snapshot{}, err
 	}
+	s.mu.RLock()
 	snap, ok := s.snapshots[ref.String()]
+	s.mu.RUnlock()
 	if !ok {
 		return Snapshot{}, newError(CodeDefNotFound, ref.String(), "", fmt.Sprintf("definition snapshot %s not found", ref.String()))
 	}
@@ -117,6 +140,8 @@ func (s *DefinitionStore) Get(ref Reference) (Snapshot, error) {
 
 // HasLogicalID reports whether any version of (kind, id) exists in the store.
 func (s *DefinitionStore) HasLogicalID(kind, id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	for _, snap := range s.snapshots {
 		if snap.Definition.Kind == kind && snap.Definition.Metadata.ID == id {
 			return true
@@ -127,6 +152,8 @@ func (s *DefinitionStore) HasLogicalID(kind, id string) bool {
 
 // List returns all snapshots matching kindID sorted deterministically by canonical key.
 func (s *DefinitionStore) List(kindID string) []Snapshot {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	var out []Snapshot
 	for _, snap := range s.snapshots {
 		if kindID == "" || snap.Definition.Kind == kindID {

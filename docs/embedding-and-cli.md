@@ -1,0 +1,191 @@
+# Embedding Orphyl & CLI Reference
+
+Orphyl is designed first as an embeddable Go library (`engine/` and `pack/`) with an accompanying CLI (`cmd/orphyl`).
+
+---
+
+## 1. Embedding Orphyl in a Go Host Application
+
+Import the core packages:
+- `github.com/dhawalhost/orphyl/engine` — pure registry, store, graph, overlay, resolver, provenance, and error types.
+- `github.com/dhawalhost/orphyl/pack` — optional filesystem pack loader (`LoadDir`, `LoadOverlayFile`, `ValidatePack`).
+
+> If your host app loads Kinds, Definitions, or Overlays from a database or embedded assets instead of disk, construct `engine.NewKindRegistry()` and `engine.NewDefinitionStore(reg)` directly and skip `pack.LoadDir`.
+
+### Minimal End-to-End Go Example
+
+```go
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+
+	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/pack"
+)
+
+func main() {
+	// 1. Load & validate a pack from disk (host may alternatively populate Registry/Store from DB).
+	lp, err := pack.LoadDir("./packs/media")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := pack.ValidatePack(lp); err != nil {
+		log.Fatal(err)
+	}
+
+	// 2. Load the explicit overlay chosen by the host for this tenant/request.
+	ov, err := pack.LoadOverlayFile("./packs/media/overlays/acme_delivery_status.json")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	// 3. Resolve deterministically (pure, no I/O).
+	root, err := engine.ParseReference("status_mapping/delivery_status@1.0.0")
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	resolver := engine.NewResolver(lp.Registry, lp.Store)
+	resolved, err := resolver.Resolve(
+		root,
+		engine.Scope{Tenant: "acme"},
+		[]engine.Overlay{ov},
+	)
+	if err != nil {
+		// Inspect structured engine errors programmatically:
+		var engErr *engine.Error
+		if errors.As(err, &engErr) {
+			log.Fatalf("orphyl error [%s] artifact=%s path=%s: %s", engErr.Code, engErr.Artifact, engErr.Path, engErr.Message)
+		}
+		if engine.HasCode(err, engine.CodeOverlayConstraintViolation) {
+			// handle specific policy rejection
+		}
+		log.Fatal(err)
+	}
+
+	// 4. Consume effective spec and provenance from ResolvedGraph.Definitions[root.String()].
+	node := resolved.Definitions[root.String()]
+	var spec struct {
+		StatusType string            `json:"status_type"`
+		Mapping    map[string]string `json:"mapping"`
+	}
+	if err := json.Unmarshal(node.Definition.Spec, &spec); err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println("status_type:", spec.StatusType)
+	fmt.Println("READY_FOR_EXPORT ->", spec.Mapping["READY_FOR_EXPORT"])
+	fmt.Println("provenance:", node.Provenance["/spec/mapping/READY_FOR_EXPORT"])
+}
+```
+
+### Host Application Responsibility Checklist
+
+When integrating Orphyl into an application, the host owns:
+- **Storage & Lifecycle:** Persisting packs/definitions/overlays and deciding which version is active for a given environment or request.
+- **Auth & Tenant Scoping:** Authenticating callers and constructing trusted `engine.Scope{Tenant, Environment}`.
+- **Overlay Selection:** Deciding which explicit `engine.Overlay` (at most 1 in v0) applies to a `Resolve` call.
+- **Caching & Runtime Execution:** Caching `ResolvedGraph` outputs if desired and executing domain behavior (queries, status mapping, model training, UI rendering).
+
+> **Complete Runnable Examples:** See [examples/README.md](../examples/README.md) for a pack-backed HTTP microservice ([http-config-service](../examples/http-config-service/main.go)) and a programmatic code-first microservice client ([service-policy-client](../examples/service-policy-client/main.go)).
+
+---
+
+## 2. CLI Reference (`cmd/orphyl`)
+
+Run directly with `go run ./cmd/orphyl <command> [flags]` or build a binary:
+
+```bash
+go build -o orphyl ./cmd/orphyl
+```
+
+### Exit Codes & Error Output
+- `0` — command succeeded; JSON written to `stdout`.
+- `1` — execution or validation error; if the failure is an `*engine.Error`, formatted JSON (`code`, `artifact`, `path`, `message`) is written to `stderr`.
+- `2` — missing/unknown subcommand or invalid CLI usage.
+
+---
+
+### `validate`
+Loads all Kinds and Definitions from `--pack` and verifies every snapshot's typed references and cycle-freedom (`pack.ValidatePack`).
+
+```bash
+go run ./cmd/orphyl validate --pack ./packs/media
+```
+
+Example output:
+```json
+{
+  "definitions": [
+    "datadef/delivery_metrics@1.0.0",
+    "status_mapping/delivery_status@1.0.0",
+    "view/delivery_overview@1.0.0"
+  ],
+  "defsCount": 3,
+  "kinds": [
+    "datadef@1.0.0",
+    "status_mapping@1.0.0",
+    "view@1.0.0"
+  ],
+  "kindsCount": 3,
+  "status": "valid"
+}
+```
+
+---
+
+### `graph`
+Builds the cycle-free dependency DAG rooted at `--root` and prints transitive dependencies in topological order (`dependencies` before dependents) plus `edges`.
+
+```bash
+go run ./cmd/orphyl graph --pack ./packs/media --root view/delivery_overview@1.0.0
+```
+
+Example output:
+```json
+{
+  "dependencies": [
+    "datadef/delivery_metrics@1.0.0"
+  ],
+  "edges": {
+    "datadef/delivery_metrics@1.0.0": [],
+    "view/delivery_overview@1.0.0": [
+      "datadef/delivery_metrics@1.0.0"
+    ]
+  },
+  "root": "view/delivery_overview@1.0.0"
+}
+```
+
+---
+
+### `resolve`
+Resolves `--root` and all transitive dependencies for optional `--tenant`, `--env`, and explicit `--overlay` JSON file.
+
+```bash
+# Base resolution (no overlay)
+go run ./cmd/orphyl resolve --pack ./packs/media --root status_mapping/delivery_status@1.0.0
+
+# Tenant overlay resolution (media pack)
+go run ./cmd/orphyl resolve \
+  --pack ./packs/media \
+  --root status_mapping/delivery_status@1.0.0 \
+  --tenant acme \
+  --overlay ./packs/media/overlays/acme_delivery_status.json
+
+# Tenant overlay resolution on a transitive dependency (service_policy pack)
+go run ./cmd/orphyl resolve \
+  --pack ./packs/service_policy \
+  --root service_endpoint/billing_api@1.0.0 \
+  --tenant enterprise \
+  --overlay ./packs/service_policy/overlays/enterprise_retry.json
+```
+
+Output is a JSON-encoded `engine.ResolvedGraph`:
+- `root`: resolved root `Reference`.
+- `definitions`: map keyed by `"<kind>/<id>@<version>"`, where each entry contains `definition`, `kindVersion`, and `provenance` (RFC 6901 JSON Pointer map).
+- `dependencies`: topological slice of dependency `Reference` objects (empty/omitted if none).

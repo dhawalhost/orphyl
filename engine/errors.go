@@ -18,7 +18,6 @@ const (
 	CodeDefAlreadyExists      = "DEF_ALREADY_EXISTS"
 	CodeDefNotFound           = "DEF_NOT_FOUND"
 	CodeDefMissingKindVersion = "DEF_MISSING_KIND_VERSION"
-	CodeDefImmutable          = "DEF_IMMUTABLE"
 
 	CodeRefMalformed      = "REF_MALFORMED"
 	CodeRefInvalidVersion = "REF_INVALID_VERSION"

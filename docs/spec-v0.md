@@ -1,0 +1,220 @@
+# Orphyl — Provisional v0 Specification
+
+> **Status: PROVISIONAL (Not Locked).** This specification documents the exact behavior implemented in `engine/` today. Prototype integration and stress tests may change or refine these contracts before any v0 lock.
+
+---
+
+## 1. Envelope Contracts & Identity
+
+All Orphyl artifacts share `apiVersion: "config/v1"` (`engine.APIVersionV1`).
+
+### 1.1 `Kind`
+```json
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "status_mapping",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": { "type": "object" },
+    "references": [],
+    "overrides": []
+  }
+}
+```
+- `metadata.id` and `metadata.version` must be non-empty and must not contain `'/'`, `'@'`, or whitespace (`KIND_INVALID`).
+- `metadata.version` cannot be `"latest"`.
+- Reserved IDs `"Kind"` and `"Overlay"` are rejected (`KIND_INVALID`).
+- Duplicate `(metadata.id, metadata.version)` registration is rejected (`KIND_ALREADY_EXISTS`).
+- Multiple versions of the same Kind ID (e.g., `1.0.0` and `2.0.0`) may coexist in `KindRegistry`.
+
+### 1.2 `Definition` & `Snapshot`
+```json
+{
+  "apiVersion": "config/v1",
+  "kind": "status_mapping",
+  "metadata": {
+    "id": "delivery_status",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": { }
+}
+```
+- `kind` cannot be empty or a meta-kind (`"Kind"`, `"Overlay"`).
+- `spec` must be a JSON object (`DEF_INVALID`).
+- `metadata.id`, `metadata.version`, and `metadata.kindVersion` are all **required**; none (including `kind`) may contain `'/'`, `'@'`, or whitespace, and `"latest"` is disallowed on both `version` and `kindVersion` (`DEF_MISSING_KIND_VERSION` / `DEF_INVALID`).
+- Canonical snapshot identity is `<kind>/<id>@<version>`.
+- Stored `Snapshot` records the canonicalized `Definition`, pinned `KindVersion`, and SHA-256 `ContentHash` of the canonicalized `Definition`.
+- Snapshots are immutable: storing the same `<kind>/<id>@<version>` again fails with `DEF_ALREADY_EXISTS`.
+
+### 1.3 `Reference`
+- **Object form** (inside `spec`): `{"kind": "<kind>", "id": "<id>", "version": "<version>"}`.
+- **Canonical string form**: `"<kind>/<id>@<version>"` (`engine.ParseReference`).
+- All three fields must be non-empty and free of `'/'`, `'@'`, and whitespace (`REF_MALFORMED`); `version: "latest"` is rejected (`REF_INVALID_VERSION`).
+
+### 1.4 `Overlay`
+```json
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "acme-delivery-status",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "status_mapping",
+      "id": "delivery_status",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "tenant": "acme"
+    },
+    "changes": { }
+  }
+}
+```
+- `metadata.id` and `metadata.version` must be non-empty and free of `'/'`, `'@'`, and whitespace; `metadata.version` cannot be `"latest"`.
+- `spec.target` must be a valid exact `Reference`.
+- `spec.scope` must specify at least one of `tenant` or `environment`; non-empty `tenant`/`environment` values cannot be whitespace-only or have leading/trailing whitespace (`OVERLAY_INVALID`).
+- `spec.changes` must be a non-empty JSON object (`OVERLAY_INVALID` / `OVERLAY_EMPTY_CHANGES`).
+
+---
+
+## 2. Schema Validation Rules
+
+- Kind `spec.schema` must be a non-empty JSON object compiled with `jsonschema/v6` defaulting to **Draft 2020-12** (`jsonschema.Draft2020`).
+- Internal document references (`$defs` / `#/...`) are permitted; any external `$ref` (HTTP, file, or unknown URI) is blocked via `blockingURLLoader` with `SCHEMA_EXTERNAL_REF_BLOCKED`.
+- `DefinitionStore.Put` and `ApplyOverlay` validate `spec` against the compiled schema pinned by `metadata.kindVersion`, preserving exact numbers via `UseNumber()`.
+
+---
+
+## 3. Typed References & Dependency Graph
+
+### 3.1 `ReferenceRule` (in `Kind.Spec.References`)
+- `path`: non-empty RFC 6901 JSON Pointer inside `spec` (e.g., `"/data_source"` or `"/steps/*/policy"`). Segment `"*"` matches every element of a JSON array. Duplicate or overlapping `ReferenceRule` paths are rejected at Kind registration (`KIND_INVALID`).
+- `target_kind`: required non-empty Kind ID expected at the referenced location; reserved meta-kinds (`"Kind"`, `"Overlay"`) are rejected (`KIND_INVALID`).
+- `required`: if `true`, missing target path yields `REF_MALFORMED` (including any array element missing the reference field when `"*"` is used).
+
+### 3.2 Reference Resolution & Graph Policy
+- Rules are evaluated in deterministic `(Path, TargetKind)` order.
+- Each matched value must be a valid `Reference` object whose `kind` matches `rule.target_kind` (`REF_WRONG_KIND`).
+- Exact lookup in `DefinitionStore`:
+  - If `(kind, id, version)` exists → valid edge.
+  - If `(kind, id)` exists with other versions → `REF_WRONG_VERSION`.
+  - Otherwise → `REF_NOT_FOUND`.
+- `BuildGraph` traverses reachable definitions via DFS from `root`:
+  - Any cycle (including self-references) fails with `GRAPH_CYCLE_DETECTED` and includes the cycle chain (e.g., `a -> b -> a`).
+  - `DependencyGraph.Dependencies` lists transitive dependencies in deterministic post-order (dependencies before dependents; `root` excluded).
+
+---
+
+## 4. Override Policy & Overlay Semantics
+
+### 4.1 Resolution Constraints (v0)
+- `Resolver.Resolve(root, scope, overlays)` accepts `0` or `1` explicit overlay. Passing `>1` fails with `OVERLAY_STACKING_NOT_SUPPORTED`.
+- No implicit overlay discovery is performed.
+- If 1 overlay is provided:
+  - `ov.Spec.Target` must match a node in the resolved graph rooted at `root` (`OVERLAY_TARGET_MISMATCH`).
+  - Non-empty `ov.Spec.Scope.Tenant` must equal `scope.Tenant`, and non-empty `ov.Spec.Scope.Environment` must equal `scope.Environment` (`OVERLAY_SCOPE_MISMATCH`).
+
+### 4.2 `OverrideRule` Operations & Registration Rules
+Every `OverrideRule` in `Kind.Spec.Overrides` specifies a non-empty RFC 6901 `path` inside `spec` (no root `""`, no `"*"` array wildcards) and one `operation`:
+
+- Duplicate `path` entries and overlapping ancestor/descendant `OverrideRule` paths are rejected at `KindRegistry.Register` time (`KIND_INVALID`).
+- `OverrideRule` paths cannot overlap any declared `ReferenceRule` path (`KIND_INVALID`), preventing overlays from mutating graph edges.
+- Finite `min`/`max` bounds are only valid on `replace-scalar` (`KIND_INVALID` otherwise) and are evaluated using exact `math/big.Rat` arithmetic.
+- `additionalProperties: true` is only valid on `map-entry-add-or-replace` (`KIND_INVALID` otherwise).
+
+| Operation | Allowed Target in Base | Allowed Change Value | Adding Missing Keys | Extra Constraints |
+|---|---|---|---|---|
+| `replace-scalar` | Existing scalar (`string`, `number`, `bool`) | Scalar (`string`, `number`, `bool`) | Not allowed (`OVERLAY_PATH_NOT_ALLOWED`) | Optional finite `min` / `max` numeric bounds via exact `big.Rat` (`OVERLAY_CONSTRAINT_VIOLATION`) |
+| `map-entry-add-or-replace` | Existing JSON object (map) | Non-empty JSON object of scalar entries | Allowed only when rule has `additionalProperties: true` (`OVERLAY_ADD_NOT_ALLOWED` otherwise) | Nested objects & arrays inside entries rejected |
+| `map-entry-replace` | Existing JSON object (map) | Non-empty JSON object of scalar entries | Never allowed (`OVERLAY_ADD_NOT_ALLOWED`) | Nested objects & arrays inside entries rejected |
+
+### 4.3 Prohibited Overlay Constructs (v0)
+- Any `null` value in `changes` or map entries → `OVERLAY_DELETION_NOT_ALLOWED`.
+- Any JSON array in `changes` or map entries, or `"*"` in override rule paths → `OVERLAY_ARRAY_NOT_ALLOWED`.
+- Any path not matching a declared `OverrideRule` (or object prefix leading to one) → `OVERLAY_PATH_NOT_ALLOWED`.
+- Any empty object in `changes` → `OVERLAY_EMPTY_CHANGES`.
+- Post-overlay `effectiveSpec` is canonicalized, re-validated against the pinned Kind's JSON Schema (`SCHEMA_VALIDATION_FAILED`), and re-validated for typed references (`validateReferencesForSpec`). Failure aborts atomically.
+
+---
+
+## 5. Effective Provenance
+
+`BuildProvenance` produces `map[string]Provenance` keyed by RFC 6901 JSON Pointer starting at `"/spec"` (`~` escaped as `~0`, `/` escaped as `~1`).
+
+- **Leaf rule:** Non-empty JSON objects recurse in sorted key order. Scalars, arrays, and empty objects `{}` are recorded at their pointer path.
+- **Base entry:**
+  ```json
+  {
+    "source": "base",
+    "definition": "status_mapping/delivery_status@1.0.0"
+  }
+  ```
+- **Overlay entry:**
+  ```json
+  {
+    "source": "overlay",
+    "overlay": "acme-delivery-status@1.0.0",
+    "tenant": "acme",
+    "environment": "prod"
+  }
+  ```
+  (`tenant` and `environment` use `omitempty` and reflect the applied `Overlay.Spec.Scope`).
+- **No-op rule:** If an overlay writes a value that is `DeepEqualJSON` to the existing base value, effective provenance retains `source: "base"`.
+- **Canonical location:** Provenance is stored once per node inside `ResolvedGraph.Definitions[key].Provenance` (`definitions[key].provenance`).
+
+---
+
+## 6. Error Code Reference
+
+All 28 structured error codes defined in [engine/errors.go](../engine/errors.go):
+
+### Kind & Schema
+| Code | Trigger |
+|---|---|
+| `KIND_INVALID` | Malformed `Kind` envelope, empty/reserved metadata ID, `"latest"` kind version, invalid reference/override rule path or `min > max` |
+| `KIND_ALREADY_EXISTS` | Duplicate `(metadata.id, metadata.version)` registered in `KindRegistry` |
+| `KIND_NOT_FOUND` | Requested `(kind, version)` does not exist in `KindRegistry` |
+| `SCHEMA_INVALID` | Empty, non-JSON, non-object, or uncompilable Kind `spec.schema` |
+| `SCHEMA_VALIDATION_FAILED` | Definition `spec` (base or post-overlay) fails compiled JSON Schema validation |
+| `SCHEMA_EXTERNAL_REF_BLOCKED` | Kind schema attempts to resolve an external `$ref` URI |
+
+### Definition
+| Code | Trigger |
+|---|---|
+| `DEF_INVALID` | Malformed `Definition` envelope, meta-kind used as definition kind, empty `id`/`version`, `"latest"` version/kindVersion, or undecodable JSON spec |
+| `DEF_ALREADY_EXISTS` | Attempting to `Put` a snapshot `<kind>/<id>@<version>` that already exists |
+| `DEF_NOT_FOUND` | Snapshot `<kind>/<id>@<version>` not found in `DefinitionStore` |
+| `DEF_MISSING_KIND_VERSION` | `Definition.Metadata.KindVersion` is empty/omitted |
+
+### Reference & Graph
+| Code | Trigger |
+|---|---|
+| `REF_MALFORMED` | Missing `kind`/`id`/`version` in reference, invalid `<kind>/<id>@<version>` syntax, non-object reference value, or missing `required` reference |
+| `REF_INVALID_VERSION` | Reference `version` is `"latest"` |
+| `REF_NOT_FOUND` | Referenced `<kind>/<id>@<version>` (and logical `(kind, id)`) does not exist in store |
+| `REF_WRONG_KIND` | Reference `kind` does not match `ReferenceRule.TargetKind` |
+| `REF_WRONG_VERSION` | Logical `(kind, id)` exists in store, but exact requested `version` does not |
+| `GRAPH_CYCLE_DETECTED` | Cycle detected during `BuildGraph` traversal (error message includes cycle path) |
+
+### Overlay
+| Code | Trigger |
+|---|---|
+| `OVERLAY_INVALID` | Malformed `Overlay` envelope, missing metadata/scope, `"latest"` overlay version, or non-object `changes` |
+| `OVERLAY_STACKING_NOT_SUPPORTED` | Passing more than 1 overlay to `Resolver.Resolve` |
+| `OVERLAY_TARGET_MISMATCH` | Overlay `spec.target` does not match base snapshot or is not in the resolved graph |
+| `OVERLAY_SCOPE_MISMATCH` | Overlay `spec.scope.tenant` or `environment` does not match requested resolution `Scope` |
+| `OVERLAY_PATH_NOT_ALLOWED` | Overlay change targets a path not declared in `Kind.Spec.Overrides`, or `replace-scalar` targets a missing base field |
+| `OVERLAY_UNSUPPORTED_OP` | `OverrideRule.Operation` is not one of the three v0 operations |
+| `OVERLAY_ADD_NOT_ALLOWED` | Map overlay attempts to add a new key under `map-entry-replace` or when `additionalProperties` is `false` |
+| `OVERLAY_ARRAY_NOT_ALLOWED` | Overlay targets/provides a JSON array, or an `OverrideRule` path contains `"*"` |
+| `OVERLAY_DELETION_NOT_ALLOWED` | Overlay sets a field or map entry to `null` |
+| `OVERLAY_EMPTY_CHANGES` | `spec.changes` or a nested change object/map is `{}` |
+| `OVERLAY_CONSTRAINT_VIOLATION` | Numeric `replace-scalar` value violates `OverrideRule.Min` or `OverrideRule.Max` |
+| `OVERLAY_TYPE_MISMATCH` | Scalar vs. object mismatch, nested object inside map entry, or non-numeric value for `min`/`max` constrained rule |

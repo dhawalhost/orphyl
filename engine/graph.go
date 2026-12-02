@@ -16,6 +16,9 @@ type DependencyGraph struct {
 // BuildGraph traverses references starting from root, validates all targets and cycle-freedom,
 // and computes a deterministic topological dependency order (dependencies before dependents).
 func BuildGraph(store *DefinitionStore, registry *KindRegistry, root Reference) (*DependencyGraph, error) {
+	if store == nil || registry == nil {
+		return nil, newError(CodeDefInvalid, root.String(), "", "graph builder requires non-nil store and registry")
+	}
 	if err := root.Validate(root.String(), ""); err != nil {
 		return nil, err
 	}
