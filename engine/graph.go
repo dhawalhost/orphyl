@@ -1,0 +1,95 @@
+package engine
+
+import (
+	"fmt"
+	"strings"
+)
+
+// DependencyGraph represents the validated, cycle-free dependency DAG rooted at Root.
+type DependencyGraph struct {
+	Root         Reference
+	Nodes        map[string]Snapshot
+	Edges        map[string][]Reference
+	Dependencies []Reference
+}
+
+// BuildGraph traverses references starting from root, validates all targets and cycle-freedom,
+// and computes a deterministic topological dependency order (dependencies before dependents).
+func BuildGraph(store *DefinitionStore, registry *KindRegistry, root Reference) (*DependencyGraph, error) {
+	if err := root.Validate(root.String(), ""); err != nil {
+		return nil, err
+	}
+
+	g := &DependencyGraph{
+		Root:  root,
+		Nodes: make(map[string]Snapshot),
+		Edges: make(map[string][]Reference),
+	}
+
+	const (
+		unvisited = 0
+		visiting  = 1
+		visited   = 2
+	)
+	state := make(map[string]int)
+	var stack []string
+
+	var dfs func(ref Reference) error
+	dfs = func(ref Reference) error {
+		key := ref.String()
+		switch state[key] {
+		case visiting:
+			cycleStart := 0
+			for i, s := range stack {
+				if s == key {
+					cycleStart = i
+					break
+				}
+			}
+			cyclePath := append(append([]string(nil), stack[cycleStart:]...), key)
+			return newError(
+				CodeGraphCycle,
+				key,
+				"",
+				fmt.Sprintf("cycle detected in definition graph: %s", strings.Join(cyclePath, " -> ")),
+			)
+		case visited:
+			return nil
+		}
+
+		snap, err := store.Get(ref)
+		if err != nil {
+			return err
+		}
+
+		state[key] = visiting
+		stack = append(stack, key)
+
+		deps, err := ValidateReferences(store, registry, snap)
+		if err != nil {
+			return err
+		}
+
+		g.Nodes[key] = snap
+		g.Edges[key] = deps
+
+		for _, dep := range deps {
+			if err := dfs(dep); err != nil {
+				return err
+			}
+		}
+
+		stack = stack[:len(stack)-1]
+		state[key] = visited
+		if key != root.String() {
+			g.Dependencies = append(g.Dependencies, ref)
+		}
+		return nil
+	}
+
+	if err := dfs(root); err != nil {
+		return nil, err
+	}
+
+	return g, nil
+}

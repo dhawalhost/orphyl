@@ -1,0 +1,182 @@
+package engine
+
+import (
+	"fmt"
+	"sort"
+)
+
+// ExtractedReference pairs a parsed Reference with its JSON pointer location inside spec.
+type ExtractedReference struct {
+	Path      string
+	Rule      ReferenceRule
+	Reference Reference
+}
+
+// ExtractReferences extracts typed references from a Definition's spec using its Kind's reference rules
+// in deterministic rule/element order.
+func ExtractReferences(kind Kind, artifact string, specJSON []byte) ([]ExtractedReference, error) {
+	if len(kind.Spec.References) == 0 {
+		return nil, nil
+	}
+
+	doc, err := DecodeJSON(specJSON)
+	if err != nil {
+		return nil, wrapError(CodeDefInvalid, artifact, "/spec", "failed to decode definition spec", err)
+	}
+
+	rules := append([]ReferenceRule(nil), kind.Spec.References...)
+	sort.Slice(rules, func(i, j int) bool {
+		if rules[i].Path != rules[j].Path {
+			return rules[i].Path < rules[j].Path
+		}
+		return rules[i].TargetKind < rules[j].TargetKind
+	})
+
+	var extracted []ExtractedReference
+	for _, rule := range rules {
+		tokens, err := ParsePointer(rule.Path)
+		if err != nil {
+			return nil, wrapError(CodeKindInvalid, kind.Ref().String(), rule.Path, "invalid reference rule path", err)
+		}
+		matches, err := collectMatches(doc, tokens, "/spec")
+		if err != nil {
+			return nil, err
+		}
+		if len(matches) == 0 {
+			if rule.Required {
+				return nil, newError(CodeRefMalformed, artifact, "/spec"+rule.Path, "required reference is missing")
+			}
+			continue
+		}
+		for _, m := range matches {
+			ref, err := parseRefObject(artifact, m.path, m.val)
+			if err != nil {
+				return nil, err
+			}
+			if ref.Kind != rule.TargetKind {
+				return nil, newError(
+					CodeRefWrongKind,
+					artifact,
+					m.path,
+					fmt.Sprintf("expected reference target kind %q, got %q", rule.TargetKind, ref.Kind),
+				)
+			}
+			extracted = append(extracted, ExtractedReference{
+				Path:      m.path,
+				Rule:      rule,
+				Reference: ref,
+			})
+		}
+	}
+
+	return extracted, nil
+}
+
+type pathValue struct {
+	path string
+	val  any
+}
+
+func collectMatches(cur any, tokens []string, curPath string) ([]pathValue, error) {
+	if len(tokens) == 0 {
+		return []pathValue{{path: curPath, val: cur}}, nil
+	}
+	tok := tokens[0]
+	rest := tokens[1:]
+
+	if tok == "*" {
+		arr, ok := cur.([]any)
+		if !ok {
+			return nil, nil
+		}
+		var out []pathValue
+		for i, item := range arr {
+			childPath := JoinPointer(curPath, fmt.Sprintf("%d", i))
+			sub, err := collectMatches(item, rest, childPath)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, sub...)
+		}
+		return out, nil
+	}
+
+	m, ok := cur.(map[string]any)
+	if !ok {
+		return nil, nil
+	}
+	next, exists := m[tok]
+	if !exists {
+		return nil, nil
+	}
+	return collectMatches(next, rest, JoinPointer(curPath, tok))
+}
+
+func parseRefObject(artifact, path string, val any) (Reference, error) {
+	m, ok := val.(map[string]any)
+	if !ok {
+		return Reference{}, newError(CodeRefMalformed, artifact, path, "reference must be a JSON object")
+	}
+
+	kindVal, okK := m["kind"].(string)
+	idVal, okI := m["id"].(string)
+	verVal, okV := m["version"].(string)
+	if !okK || !okI || !okV {
+		return Reference{}, newError(CodeRefMalformed, artifact, path, "reference object must have string fields kind, id, and version")
+	}
+
+	ref := Reference{
+		Kind:    kindVal,
+		ID:      idVal,
+		Version: verVal,
+	}
+	if err := ref.Validate(artifact, path); err != nil {
+		return Reference{}, err
+	}
+	return ref, nil
+}
+
+// ValidateReferences extracts and verifies all typed references from snap against store.
+// Returns deduplicated target References in deterministic order.
+func ValidateReferences(store *DefinitionStore, registry *KindRegistry, snap Snapshot) ([]Reference, error) {
+	kind, _, err := registry.Get(snap.Definition.Kind, snap.KindVersion)
+	if err != nil {
+		return nil, err
+	}
+	return validateReferencesForSpec(store, kind, snap.Definition.Ref().String(), snap.Definition.Spec)
+}
+
+func validateReferencesForSpec(store *DefinitionStore, kind Kind, artifact string, spec []byte) ([]Reference, error) {
+	extracted, err := ExtractReferences(kind, artifact, spec)
+	if err != nil {
+		return nil, err
+	}
+
+	seen := make(map[string]bool)
+	var refs []Reference
+	for _, ex := range extracted {
+		target := ex.Reference
+		if _, err := store.Get(target); err != nil {
+			if store.HasLogicalID(target.Kind, target.ID) {
+				return nil, newError(
+					CodeRefWrongVersion,
+					artifact,
+					ex.Path,
+					fmt.Sprintf("target %s/%s exists, but requested exact version %q was not found", target.Kind, target.ID, target.Version),
+				)
+			}
+			return nil, newError(
+				CodeRefNotFound,
+				artifact,
+				ex.Path,
+				fmt.Sprintf("referenced target %s does not exist", target.String()),
+			)
+		}
+		key := target.String()
+		if !seen[key] {
+			seen[key] = true
+			refs = append(refs, target)
+		}
+	}
+	return refs, nil
+}

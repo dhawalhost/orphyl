@@ -1,0 +1,21 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "prohibited-path-overlay",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "status_mapping",
+      "id": "delivery_status",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "tenant": "acme"
+    },
+    "changes": {
+      "status_type": "custom_delivery"
+    }
+  }
+}

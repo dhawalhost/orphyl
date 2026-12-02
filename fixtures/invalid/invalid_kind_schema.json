@@ -1,0 +1,15 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "broken_schema",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "not-a-valid-type"
+    },
+    "references": [],
+    "overrides": []
+  }
+}

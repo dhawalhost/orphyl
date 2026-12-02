@@ -1,0 +1,22 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "enterprise-retry",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "retry_policy",
+      "id": "standard_retry",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "tenant": "enterprise"
+    },
+    "changes": {
+      "max_attempts": 5,
+      "strategy": "exponential"
+    }
+  }
+}

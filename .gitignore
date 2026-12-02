@@ -1,0 +1,20 @@
+# Compiled binaries & build artifacts
+/orphyl
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Test & coverage artifacts
+*.test
+*.out
+coverage.*
+
+# Go workspace files
+go.work
+go.work.sum
+
+# OS & editor files
+.DS_Store
+.idea/
+.vscode/

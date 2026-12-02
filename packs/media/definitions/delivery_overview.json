@@ -1,0 +1,23 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "view",
+  "metadata": {
+    "id": "delivery_overview",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "data_source": {
+      "kind": "datadef",
+      "id": "delivery_metrics",
+      "version": "1.0.0"
+    },
+    "columns": [
+      { "field": "delivery_id", "visible": true, "searchable": true, "sortable": true, "width": 180 },
+      { "field": "status_code", "visible": false, "searchable": false, "sortable": false, "width": 100 },
+      { "field": "canonical_status", "visible": true, "searchable": true, "sortable": true, "width": 140 },
+      { "field": "updated_at", "visible": true, "searchable": false, "sortable": true, "width": 180 },
+      { "field": "publisher", "visible": true, "searchable": true, "sortable": true, "width": 160 }
+    ]
+  }
+}

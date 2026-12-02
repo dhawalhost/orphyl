@@ -1,0 +1,17 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "service_endpoint",
+  "metadata": {
+    "id": "billing_api",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "url": "https://billing.internal/v1",
+    "retry_policy": {
+      "kind": "retry_policy",
+      "id": "standard_retry",
+      "version": "1.0.0"
+    }
+  }
+}
