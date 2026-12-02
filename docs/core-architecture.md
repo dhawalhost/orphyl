@@ -21,36 +21,38 @@ flowchart TB
 
 ### Layer Ownership
 
-| Layer | Owns | Must NOT Own |
-|---|---|---|
-| **Core (`engine/`)** | Kind registry, Draft 2020-12 JSON Schema compilation/validation, exact identity & immutable snapshots, typed references, cycle-free dependency graph, constrained overlay mechanics, deterministic resolution, effective provenance, structured errors | Domain-specific types or schemas, platform runtimes (UI, rules/CEL, transforms, workflows, control plane), filesystem/network I/O during resolution, clocks, randomness |
-| **Pack Layer (`pack/`, `packs/`)** | Domain `Kind` definitions, JSON Schemas, typed `ReferenceRule` declarations, `OverrideRule` policies, base `Definition` snapshots, optional `Overlay` files, strict JSON directory loading | Core resolution mechanics, tenant auth, runtime execution |
-| **Host Application / CLI** | Persistence/DB, auth & security, transactions, choosing which `Overlay` applies for a tenant/environment, caching resolved outputs, runtime execution/rendering, side effects | Re-implementing schema validation, reference integrity, overlay merging, or provenance |
+| Layer                              | Owns                                                                                                                                                                                                                                                   | Must NOT Own                                                                                                                                                            |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Core (`engine/`)**               | Kind registry, Draft 2020-12 JSON Schema compilation/validation, exact identity & immutable snapshots, typed references, cycle-free dependency graph, constrained overlay mechanics, deterministic resolution, effective provenance, structured errors | Domain-specific types or schemas, platform runtimes (UI, rules/CEL, transforms, workflows, control plane), filesystem/network I/O during resolution, clocks, randomness |
+| **Pack Layer (`pack/`, `packs/`)** | Domain `Kind` definitions, JSON Schemas, typed `ReferenceRule` declarations, `OverrideRule` policies, base `Definition` snapshots, optional `Overlay` files, strict JSON directory loading                                                             | Core resolution mechanics, tenant auth, runtime execution                                                                                                               |
+| **Host Application / CLI**         | Persistence/DB, auth & security, transactions, choosing which `Overlay` applies for a tenant/environment, caching resolved outputs, runtime execution/rendering, side effects                                                                          | Re-implementing schema validation, reference integrity, overlay merging, or provenance                                                                                  |
 
 ---
 
 ## 2. Repository & Package Map
 
-| Path | Responsibility |
-|---|---|
-| `engine/types.go` | Core envelope types (`Kind`, `Definition`, `Snapshot`, `Reference`, `Overlay`, `Scope`, `Provenance`, `ResolvedDefinition`, `ResolvedGraph`) and constants (`APIVersionV1`, operations, provenance sources) |
-| `engine/errors.go` | Structured `*Error` (`code`, `artifact`, `path`, `message`, `Cause`), 28 error code constants, and `HasCode` helper |
-| `engine/pointer.go` | RFC 6901 JSON Pointer parsing, escape validation (`~0`, `~1`), formatting, joining, and object/array lookup |
-| `engine/canonical.go` | Strict `json.Number` decoding (`DecodeJSON`, `DecodeJSONObject`), deterministic marshaling (`CanonicalMarshal`), `CanonicalHash` (SHA-256), `CloneBytes`, and `DeepEqualJSON` |
-| `engine/schema.go` | `CompiledSchema` wrapping `jsonschema/v6` (`Draft2020`), blocking external `$ref` via `blockingURLLoader` (`SCHEMA_EXTERNAL_REF_BLOCKED`) |
-| `engine/registry.go` | `KindRegistry` (`sync.RWMutex`-guarded) storing validated `(id, version)` Kinds and compiled schemas; validates identifiers, reference/override rule integrity, and returns deep clones |
-| `engine/store.go` | `DefinitionStore` (`sync.RWMutex`-guarded) storing immutable `Snapshot`s keyed by `<kind>/<id>@<version>`; enforces required `metadata.kindVersion` pinning, validates spec against pinned Kind schema, computes canonical SHA-256 `ContentHash` |
-| `engine/reference.go` | `ExtractReferences` (deterministic rule sort + `*` array wildcard traversal) and `ValidateReferences` (exact snapshot lookup, distinguishing missing ID vs. wrong version vs. wrong kind) |
-| `engine/graph.go` | `BuildGraph` DFS traversal from `root`, 3-color cycle detection (`GRAPH_CYCLE_DETECTED`) reporting full cycle path, and deterministic topological `Dependencies` slice |
-| `engine/overlay.go` | `ValidateOverlayEnvelope` and pure atomic `ApplyOverlay` enforcing scope/target checks, declared override rules, `min`/`max` bounds, v0 restrictions, and post-overlay schema validation |
-| `engine/provenance.go` | `BuildProvenance` walking effective spec in sorted key order to emit RFC 6901 leaf provenance (`base` vs. `overlay`, keeping `base` for no-op overrides) |
-| `engine/resolver.go` | `Resolver.Resolve(root, scope, overlays)` orchestrating graph build, single-overlay guard, atomic overlay apply, post-overlay reference re-validation, and provenance assembly |
-| `pack/loader.go` | `LoadDir`, `LoadOverlayFile`, and `ValidatePack` for loading `kinds/`, `definitions/`, and optional `overlays/` from disk with strict single-JSON-value and `DisallowUnknownFields()` decoding |
-| `cmd/orphyl/main.go` | `orphyl` CLI (`validate`, `graph`, `resolve`) outputting deterministic JSON and structured `*engine.Error` JSON on `stderr` |
-| `packs/media/` | First proof pack (`datadef`, `view`, `status_mapping`, Acme tenant overlay) |
-| `packs/service_policy/` | Second unrelated pack (`retry_policy`, `service_endpoint`, Enterprise retry overlay) proving zero domain code in `engine/` |
-| `fixtures/` | Valid and invalid standalone JSON fixtures for loader/engine tests |
-| `tests/integration/` | End-to-end tests (`media_pack_test.go`, `generality_test.go`) |
+| Path                     | Responsibility                                                                                                                                                                                                                                   |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `engine/types.go`        | Core envelope types (`Kind`, `Definition`, `Snapshot`, `Reference`, `Overlay`, `Scope`, `Provenance`, `ResolvedDefinition`, `ResolvedGraph`) and constants (`APIVersionV1`, operations, provenance sources)                                      |
+| `engine/errors.go`       | Structured `*Error` (`code`, `artifact`, `path`, `message`, `Cause`), 29 error code constants, and `HasCode` helper                                                                                                                              |
+| `engine/pointer.go`      | RFC 6901 JSON Pointer parsing, escape validation (`~0`, `~1`), formatting, joining, and object/array lookup                                                                                                                                      |
+| `engine/canonical.go`    | Strict `json.Number` decoding (`DecodeJSON`, `DecodeJSONObject`), deterministic marshaling (`CanonicalMarshal`), `CanonicalHash` (SHA-256), `CloneBytes`, and `DeepEqualJSON`                                                                    |
+| `engine/schema.go`       | `CompiledSchema` wrapping `jsonschema/v6` (`Draft2020`), blocking external `$ref` via `blockingURLLoader` (`SCHEMA_EXTERNAL_REF_BLOCKED`)                                                                                                        |
+| `engine/registry.go`     | `KindRegistry` (`sync.RWMutex`-guarded) storing validated `(id, version)` Kinds and compiled schemas; validates identifiers, reference/override rule integrity, and returns deep clones                                                          |
+| `engine/store.go`        | `DefinitionStore` (`sync.RWMutex`-guarded) storing immutable `Snapshot`s keyed by `<kind>/<id>@<version>`; enforces required `metadata.kindVersion` pinning, validates spec against pinned Kind schema, computes canonical SHA-256 `ContentHash` |
+| `engine/reference.go`    | `ExtractReferences` (deterministic rule sort + `*` array wildcard traversal) and `ValidateReferences` (exact snapshot lookup, distinguishing missing ID vs. wrong version vs. wrong kind)                                                        |
+| `engine/graph.go`        | `BuildGraph` DFS traversal from `root`, 3-color cycle detection (`GRAPH_CYCLE_DETECTED`) reporting full cycle path, and deterministic topological `Dependencies` slice                                                                           |
+| `engine/overlay.go`      | `ValidateOverlayEnvelope` and pure atomic `ApplyOverlay` enforcing scope/target checks, declared override rules, `min`/`max` bounds, v0 restrictions, and post-overlay schema validation                                                         |
+| `engine/provenance.go`   | `BuildProvenance` walking effective spec in sorted key order to emit RFC 6901 leaf provenance (`base` vs. `overlay`, keeping `base` for no-op overrides)                                                                                         |
+| `engine/constraint.go`   | Declarative local (`sum-equals`, `unique-by`) and cross-definition (`ref-member-of`) constraint evaluation via exact `big.Rat` arithmetic                                                                                                        |
+| `engine/resolver.go`     | `Resolver.Resolve(root, scope, overlays)` orchestrating graph build, single-overlay guard, atomic overlay apply, post-overlay reference & constraint re-validation, and provenance assembly                                                      |
+| `pack/loader.go`         | `LoadDir`, `LoadOverlayFile`, and `ValidatePack` for loading `kinds/`, `definitions/`, and optional `overlays/` from disk with strict single-JSON-value and `DisallowUnknownFields()` decoding                                                   |
+| `cmd/orphyl/main.go`     | `orphyl` CLI (`validate`, `graph`, `resolve`) outputting deterministic JSON and structured `*engine.Error` JSON on `stderr`                                                                                                                      |
+| `packs/media/`           | First proof pack (`datadef`, `view`, `status_mapping`, Acme tenant overlay)                                                                                                                                                                      |
+| `packs/service_policy/`  | Second unrelated pack (`retry_policy`, `service_endpoint`, Enterprise retry overlay) proving zero domain code in `engine/`                                                                                                                       |
+| `packs/traffic_routing/` | Generic weighted routing pack (`backend_pool`, `traffic_policy`, Beta canary overlay) exercising `unique-by`, `ref-member-of`, and `sum-equals` constraints                                                                                      |
+| `fixtures/`              | Valid and invalid standalone JSON fixtures for loader/engine tests                                                                                                                                                                               |
+| `tests/integration/`     | End-to-end tests (`media_pack_test.go`, `generality_test.go`)                                                                                                                                                                                    |
 
 ---
 

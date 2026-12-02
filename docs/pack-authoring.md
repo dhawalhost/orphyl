@@ -81,6 +81,15 @@ Use `"*"` inside `references[].path` to match every item of an array (e.g., `"/s
 }
 ```
 
+**Example 4 — Declarative semantic constraints ([packs/traffic_routing/kinds/traffic_policy.json](../packs/traffic_routing/kinds/traffic_policy.json)):**
+```json
+"constraints": [
+  { "type": "unique-by", "path": "/routes/*/name" },
+  { "type": "ref-member-of", "path": "/routes/*/backend", "ref_path": "/pool", "target_path": "/backends/*/id" },
+  { "type": "sum-equals", "path": "/weights/*", "target": 100 }
+]
+```
+
 ### Step 2: Author Base `Definition` Snapshots (`definitions/*.json`)
 Every `Definition` must:
 - Set `"apiVersion": "config/v1"` and `"kind": "<kind-id>"`.
@@ -164,4 +173,5 @@ go run ./cmd/orphyl resolve \
 | `OVERLAY_ADD_NOT_ALLOWED` | Overlay adds a new map key under `map-entry-replace` or without `"additionalProperties": true` | Use `"operation": "map-entry-add-or-replace"` with `"additionalProperties": true` on the `OverrideRule` |
 | `OVERLAY_ARRAY_NOT_ALLOWED` | Overlay targets an array or uses `"*"` in an override rule path | Only scalar fields and scalar-valued maps can be overridden in v0 |
 | `OVERLAY_DELETION_NOT_ALLOWED` | Overlay sets a key or field to `null` | Deletion is not supported in v0; override to a valid value |
+| `CONSTRAINT_VIOLATION` | Base or overlaid spec breaks `sum-equals`, `unique-by`, or `ref-member-of` | Ensure weights/sums match `target`, collection keys are unique, and referenced values exist in the target definition |
 | `unexpected trailing JSON content` | More than one JSON value in a `.json` file | Keep exactly one JSON object per file |

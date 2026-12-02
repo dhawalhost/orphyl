@@ -1,0 +1,15 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "backend_pool",
+  "metadata": {
+    "id": "api_pool",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "backends": [
+      { "id": "v1", "host": "api-v1.internal", "port": 8080 },
+      { "id": "v2", "host": "api-v2.internal", "port": 8080 }
+    ]
+  }
+}

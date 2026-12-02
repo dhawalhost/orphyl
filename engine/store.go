@@ -53,7 +53,7 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 		return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
 	}
 
-	kindVersion, compiled, err := s.resolveKindVersion(def)
+	kind, compiled, err := s.resolveKindVersion(def)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -72,6 +72,10 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 	}
 	canonSpec := json.RawMessage(canonBytes)
 
+	if err := ValidateLocalConstraints(kind, key, canonSpec); err != nil {
+		return Snapshot{}, err
+	}
+
 	storedDef := Definition{
 		APIVersion: def.APIVersion,
 		Kind:       def.Kind,
@@ -86,7 +90,7 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 
 	snap := Snapshot{
 		Definition:  storedDef,
-		KindVersion: kindVersion,
+		KindVersion: kind.Metadata.Version,
 		ContentHash: hash,
 	}
 	s.mu.Lock()
@@ -98,10 +102,10 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 	return cloneSnapshot(snap), nil
 }
 
-func (s *DefinitionStore) resolveKindVersion(def Definition) (string, *CompiledSchema, error) {
+func (s *DefinitionStore) resolveKindVersion(def Definition) (Kind, *CompiledSchema, error) {
 	artifact := def.Ref().String()
 	if strings.TrimSpace(def.Metadata.KindVersion) == "" {
-		return "", nil, newError(
+		return Kind{}, nil, newError(
 			CodeDefMissingKindVersion,
 			artifact,
 			"/metadata/kindVersion",
@@ -109,19 +113,19 @@ func (s *DefinitionStore) resolveKindVersion(def Definition) (string, *CompiledS
 		)
 	}
 	if err := validateIdentifier(def.Metadata.KindVersion, "definition metadata.kindVersion", CodeDefInvalid, artifact, "/metadata/kindVersion"); err != nil {
-		return "", nil, err
+		return Kind{}, nil, err
 	}
 	if def.Metadata.KindVersion == "latest" {
-		return "", nil, newError(CodeDefInvalid, artifact, "/metadata/kindVersion", "kindVersion \"latest\" is not allowed")
+		return Kind{}, nil, newError(CodeDefInvalid, artifact, "/metadata/kindVersion", "kindVersion \"latest\" is not allowed")
 	}
 	if s.registry == nil {
-		return "", nil, newError(CodeKindNotFound, fmt.Sprintf("%s@%s", def.Kind, def.Metadata.KindVersion), "", "kind registry is nil")
+		return Kind{}, nil, newError(CodeKindNotFound, fmt.Sprintf("%s@%s", def.Kind, def.Metadata.KindVersion), "", "kind registry is nil")
 	}
-	_, compiled, err := s.registry.Get(def.Kind, def.Metadata.KindVersion)
+	kind, compiled, err := s.registry.Get(def.Kind, def.Metadata.KindVersion)
 	if err != nil {
-		return "", nil, err
+		return Kind{}, nil, err
 	}
-	return def.Metadata.KindVersion, compiled, nil
+	return kind, compiled, nil
 }
 
 // Get retrieves an immutable snapshot clone by exact Reference.

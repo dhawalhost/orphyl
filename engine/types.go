@@ -25,6 +25,13 @@ const (
 	ProvenanceSourceOverlay = "overlay"
 )
 
+// Supported declarative semantic constraint types on Kind.Spec.Constraints.
+const (
+	ConstraintRefMemberOf = "ref-member-of"
+	ConstraintSumEquals   = "sum-equals"
+	ConstraintUniqueBy    = "unique-by"
+)
+
 // Metadata identifies an artifact and optionally pins the Kind schema version.
 type Metadata struct {
 	ID          string `json:"id"`
@@ -45,11 +52,22 @@ func (k Kind) Ref() Reference {
 	return Reference{Kind: KindType, ID: k.Metadata.ID, Version: k.Metadata.Version}
 }
 
-// KindSpec defines schema, typed references, and permitted overrides for a Kind.
+// KindSpec defines schema, typed references, constraints, and permitted overrides for a Kind.
 type KindSpec struct {
-	Schema     json.RawMessage `json:"schema"`
-	References []ReferenceRule `json:"references"`
-	Overrides  []OverrideRule  `json:"overrides"`
+	Schema      json.RawMessage  `json:"schema"`
+	References  []ReferenceRule  `json:"references"`
+	Overrides   []OverrideRule   `json:"overrides"`
+	Constraints []ConstraintRule `json:"constraints,omitempty"`
+}
+
+// ConstraintRule declares a declarative semantic constraint on a Kind's spec
+// (or across a referenced definition for cross-definition constraints).
+type ConstraintRule struct {
+	Type       string      `json:"type"`
+	Path       string      `json:"path"`
+	RefPath    string      `json:"ref_path,omitempty"`
+	TargetPath string      `json:"target_path,omitempty"`
+	Target     json.Number `json:"target,omitempty"`
 }
 
 // ReferenceRule declares a typed reference field within a Kind's spec.

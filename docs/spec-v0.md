@@ -144,7 +144,23 @@ Every `OverrideRule` in `Kind.Spec.Overrides` specifies a non-empty RFC 6901 `pa
 
 ---
 
-## 5. Effective Provenance
+## 5. Declarative Semantic Constraints (`Kind.Spec.Constraints`)
+
+Kinds may optionally declare domain-agnostic semantic constraints in `spec.constraints` evaluated without custom Go code or expression languages:
+
+| Type | Required Fields | Execution Timing | Semantics |
+|---|---|---|---|
+| `sum-equals` | `path`, `target` (JSON number) | `DefinitionStore.Put` and post-overlay in `ApplyOverlay` | Sums all numeric values matched at `path` (supports array `*` and map `*`) via exact `math/big.Rat` arithmetic and checks equality with `target` (`CONSTRAINT_VIOLATION`) |
+| `unique-by` | `path` | `DefinitionStore.Put` and post-overlay in `ApplyOverlay` | Verifies all values matched at `path` are unique using canonical value keys (`1` and `1.0` match identically; `CONSTRAINT_VIOLATION`) |
+| `ref-member-of` | `path`, `ref_path`, `target_path` | `BuildGraph` and post-overlay across effective specs in `Resolver.Resolve` | Verifies every value matched at `path` exists in the set matched at `target_path` inside the definition referenced at `ref_path` (skipped if an optional `ref_path` is omitted; `CONSTRAINT_VIOLATION`) |
+
+Registration rules (`KindRegistry.Register`):
+- `ref-member-of` requires `ref_path` (no `"*"` wildcards) to match a declared `ReferenceRule` on the same Kind (`KIND_INVALID`).
+- Unsupported `type` values or invalid/extraneous rule fields are rejected with `KIND_INVALID`.
+
+---
+
+## 6. Effective Provenance
 
 `BuildProvenance` produces `map[string]Provenance` keyed by RFC 6901 JSON Pointer starting at `"/spec"` (`~` escaped as `~0`, `/` escaped as `~1`).
 
@@ -171,9 +187,9 @@ Every `OverrideRule` in `Kind.Spec.Overrides` specifies a non-empty RFC 6901 `pa
 
 ---
 
-## 6. Error Code Reference
+## 7. Error Code Reference
 
-All 28 structured error codes defined in [engine/errors.go](../engine/errors.go):
+All 29 structured error codes defined in [engine/errors.go](../engine/errors.go):
 
 ### Kind & Schema
 | Code | Trigger |
@@ -202,6 +218,7 @@ All 28 structured error codes defined in [engine/errors.go](../engine/errors.go)
 | `REF_WRONG_KIND` | Reference `kind` does not match `ReferenceRule.TargetKind` |
 | `REF_WRONG_VERSION` | Logical `(kind, id)` exists in store, but exact requested `version` does not |
 | `GRAPH_CYCLE_DETECTED` | Cycle detected during `BuildGraph` traversal (error message includes cycle path) |
+| `CONSTRAINT_VIOLATION` | Definition (base or post-overlay) violates a declared `Kind.Spec.Constraints` rule (`sum-equals`, `unique-by`, or `ref-member-of`) |
 
 ### Overlay
 | Code | Trigger |

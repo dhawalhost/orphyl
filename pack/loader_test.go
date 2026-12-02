@@ -11,7 +11,7 @@ import (
 )
 
 func TestLoadAndValidatePacks(t *testing.T) {
-	for _, rel := range []string{"../packs/media", "../packs/service_policy"} {
+	for _, rel := range []string{"../packs/media", "../packs/service_policy", "../packs/traffic_routing"} {
 		t.Run(rel, func(t *testing.T) {
 			lp, err := pack.LoadDir(rel)
 			if err != nil {

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -92,6 +93,25 @@ func BuildGraph(store *DefinitionStore, registry *KindRegistry, root Reference) 
 
 	if err := dfs(root); err != nil {
 		return nil, err
+	}
+
+	nodeKeys := make([]string, 0, len(g.Nodes))
+	specsByKey := make(map[string][]byte, len(g.Nodes))
+	for k, snap := range g.Nodes {
+		nodeKeys = append(nodeKeys, k)
+		specsByKey[k] = snap.Definition.Spec
+	}
+	sort.Strings(nodeKeys)
+
+	for _, key := range nodeKeys {
+		snap := g.Nodes[key]
+		kind, _, err := registry.Get(snap.Definition.Kind, snap.KindVersion)
+		if err != nil {
+			return nil, err
+		}
+		if err := ValidateGraphConstraints(kind, key, snap.Definition.Spec, specsByKey); err != nil {
+			return nil, err
+		}
 	}
 
 	return g, nil

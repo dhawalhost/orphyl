@@ -15,6 +15,7 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 ## Completed Milestones
 
 ### 1. v0 Prototype (Phases P0, P1, P3)
+
 - **Core engine (`engine/`):**
   - `KindRegistry`: pack-driven Kind registration, Draft 2020-12 JSON Schema compilation, external `$ref` blocking (`SCHEMA_EXTERNAL_REF_BLOCKED`), reference rules, override policies, and multi-version Kind coexistence.
   - `DefinitionStore`: immutable definition snapshots keyed by exact `kind/id@version`, canonical SHA-256 content hashes, and schema validation.
@@ -25,12 +26,14 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - **Domain packs & tests (`packs/`, `tests/integration/`):** `packs/media` (`datadef`, `view`, `status_mapping`) and second unrelated pack `packs/service_policy` (`retry_policy`, `service_endpoint`) proving zero domain logic in `engine/`.
 
 ### 2. Milestone A — Orphyl Alignment & Core Polish
+
 - Aligned module path to `github.com/dhawalhost/orphyl` and renamed CLI from `defctl` to `cmd/orphyl`.
 - Deduplicated `Provenance` canonically inside `ResolvedDefinition.Provenance` (`definitions[key].provenance`).
 - Enforced explicit `metadata.kindVersion` pinning on every Definition (`DEF_MISSING_KIND_VERSION` when omitted).
 - Updated [README.md](../README.md) with Orphyl branding and provisional v0 decisions.
 
 ### 3. Repo Foundation & Documentation Suite
+
 - Initialized local Git repository (`main` branch) and `.gitignore`.
 - Preserved original design export in [docs/handoff.md](handoff.md) and established [docs/status.md](status.md).
 - Added always-on workspace agent rules in `.agents/rules/orphyl.md`.
@@ -38,11 +41,18 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added runnable integration examples in [examples/README.md](../examples/README.md): HTTP microservice (`examples/http-config-service`) and programmatic code-first client (`examples/service-policy-client`).
 
 ### 4. Core Engine Hardening
+
 - Preserved `SCHEMA_EXTERNAL_REF_BLOCKED` as the outer error code in `CompileSchema`.
 - Rejected `/`, `@`, and whitespace in Kind/Definition/Reference/Overlay identifiers (`validateIdentifier`).
 - Prevented override rules from overlapping reference rules, duplicate/overlapping override rules, and non-finite or inapplicable `min`/`max`/`additionalProperties` settings at `KindRegistry.Register` time.
 - Added `sync.RWMutex` concurrency protection to `KindRegistry` and `DefinitionStore`, `big.Rat` numeric bounds comparison in `ApplyOverlay`, `Provenance.Environment` tracking, per-element `Required` array reference checks, RFC 6901 array indexing in `GetAtPointer`, and `DisallowUnknownFields()` in `pack/loader.go`.
 - Completed follow-up audit polish: rejected duplicate/overlapping `ReferenceRule`s and meta-kind `target_kind`, rejected whitespace-padded `Overlay.Spec.Scope`, required JSON object roots on `Definition.Spec`, and added nil-argument guards on `BuildGraph`, `ValidateReferences`, and `ApplyOverlay`.
+
+### 5. P2 — Declarative Semantic Constraints (`Kind.Spec.Constraints`)
+
+- Added `ConstraintRule` and `CodeConstraintViolation` (`CONSTRAINT_VIOLATION`) supporting three domain-agnostic primitives (`sum-equals`, `unique-by`, `ref-member-of`) evaluated with exact `math/big.Rat` arithmetic in `engine/constraint.go`.
+- Wired local constraints into `DefinitionStore.Put` and `ApplyOverlay`, and cross-definition `ref-member-of` constraints into `BuildGraph` and post-overlay `Resolver.Resolve`.
+- Added generic showcase pack [packs/traffic_routing](../packs/traffic_routing) (`backend_pool`, `traffic_policy`, `beta` canary overlay) and end-to-end integration tests.
 
 ---
 
@@ -55,7 +65,7 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 5. **External `$ref` Blocking:** Kind schemas must be self-contained (`SCHEMA_EXTERNAL_REF_BLOCKED`).
 6. **Single Explicit Overlay:** Stacking (`>1` overlay), array patching, deletion (`null`), and `latest` refs are rejected in v0.
 7. **Public Flat Package Layout:** Core lives in public `engine/` and `pack/` packages (rather than `internal/`) so external host Go applications can embed `github.com/dhawalhost/orphyl` directly.
-8. **Two-Tier Architecture (Standalone Core + Modular Platform):** `engine/` stays domain-agnostic, pure, and embeddable with strict one-way dependencies (`engine/` never imports higher-level runtimes). Higher-level capabilities (Dynamic UI, Rules/Decisions, Expressions, Transforms, Templates, Workflows, Registry/Control Plane) are planned as optional modular layers built *on top of* Core per [platform-architecture.md](platform-architecture.md), sequenced after Core hardening (semantic constraints, diff, lifecycle).
+8. **Two-Tier Architecture (Standalone Core + Modular Platform):** `engine/` stays domain-agnostic, pure, and embeddable with strict one-way dependencies (`engine/` never imports higher-level runtimes). Higher-level capabilities (Dynamic UI, Rules/Decisions, Expressions, Transforms, Templates, Workflows, Registry/Control Plane) are planned as optional modular layers built _on top of_ Core per [platform-architecture.md](platform-architecture.md), sequenced after Core hardening (semantic constraints, diff, lifecycle).
 9. **Domain-Neutral Showcase Policy:** Public docs, runnable examples, and new packs showcase generic, reusable use cases (e.g., service policies, routing/allocation weights, views/schemas) so any developer can adopt Core for their own domain complexity (original domain motivation remains preserved as historical context in [handoff.md](handoff.md)).
 
 ---
@@ -63,20 +73,20 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 ## Open Questions for Upcoming Milestones
 
 - **Per-target overlay limit:** Keep max 1 overlay per `Resolve` call, or allow multiple non-overlapping overlays as long as there is at most 1 overlay per target definition in a graph?
-- **Cross-definition semantic constraints:** How should declarative constraints handle cross-definition membership (e.g., field membership across referenced schemas/views) and numeric constraints (e.g., allocation or routing weights summing to `1` or `100`) without turning Orphyl into a rules/CEL engine?
+- **Cross-definition semantic constraints:** Solved for v0 via `Kind.Spec.Constraints` (`ref-member-of`, `sum-equals`, `unique-by`); monitor real packs for any additional declarative primitives needed later.
 - **Deterministic `diff` module:** What structural/provenance diff output is most useful for host apps and CLI workflows?
 
 ---
 
 ## Roadmap (P0–P7)
 
-| Phase | Objective | Status | Exit Criterion |
-|---|---|---|---|
-| **P0 — Definition core** | Kinds, schemas, definitions, exact versions, references, graph | Done (v0) | Valid definitions and cycle-free graph |
-| **P1 — Composition** | Limited overlays, resolve, provenance | Done (v0) | Tenant-resolved graph with provenance |
-| **P2 — Semantic Constraints & Composition** | Declarative cross-definition membership, numeric sum, uniqueness, and multi-target graph composition | Next | Constraints validated across base and overlaid graphs |
-| **P3 — Generality proof** | Add unrelated kind/pack (`service_policy`) | Done (v0) | No core code changes |
-| **P4 — Generic Complexity Stress Tests** | Hierarchical templates, weighted routing/allocation configs, and deterministic `diff` | Next | Complex generic graphs resolve and diff deterministically |
-| **P5 — Migration** | Explicit version upgrades | Pending | Old instances upgraded safely |
-| **P6 — Product validation** | Test with other developers/users | Pending | Evidence of adoption and differentiation |
-| **P7 — Expansion** | Modular platform capabilities built on Core | Pending | UI, expressions, transforms, rules, workflows, registry |
+| Phase                                       | Objective                                                                                            | Status    | Exit Criterion                                            |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------- | --------------------------------------------------------- |
+| **P0 — Definition core**                    | Kinds, schemas, definitions, exact versions, references, graph                                       | Done (v0) | Valid definitions and cycle-free graph                    |
+| **P1 — Composition**                        | Limited overlays, resolve, provenance                                                                | Done (v0) | Tenant-resolved graph with provenance                     |
+| **P2 — Semantic Constraints**               | Declarative cross-definition membership, numeric sum, and uniqueness (`Kind.Spec.Constraints`)       | Done (v0) | Constraints validated across base and overlaid graphs     |
+| **P3 — Generality proof**                   | Add unrelated kind/pack (`service_policy`)                                                           | Done (v0) | No core code changes                                      |
+| **P4 — Generic Complexity Stress Tests**    | Hierarchical templates, weighted routing/allocation configs, and deterministic `diff`                | Next      | Complex generic graphs resolve and diff deterministically |
+| **P5 — Migration**                          | Explicit version upgrades                                                                            | Pending   | Old instances upgraded safely                             |
+| **P6 — Product validation**                 | Test with other developers/users                                                                     | Pending   | Evidence of adoption and differentiation                  |
+| **P7 — Expansion**                          | Modular platform capabilities built on Core                                                          | Pending   | UI, expressions, transforms, rules, workflows, registry   |

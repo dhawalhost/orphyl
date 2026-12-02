@@ -1,8 +1,10 @@
 package engine
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"math/big"
 	"sort"
 	"strings"
 	"sync"
@@ -65,6 +67,7 @@ func (r *KindRegistry) Register(kind Kind) error {
 	}
 
 	refTokensList := make([][]string, 0, len(kind.Spec.References))
+	refRulePaths := make(map[string]bool, len(kind.Spec.References))
 	for i, rule := range kind.Spec.References {
 		pathPrefix := fmt.Sprintf("/spec/references/%d", i)
 		tokens, err := validateReferenceRule(kind.Ref().String(), pathPrefix, rule)
@@ -80,6 +83,7 @@ func (r *KindRegistry) Register(kind Kind) error {
 			}
 		}
 		refTokensList = append(refTokensList, tokens)
+		refRulePaths[rule.Path] = true
 	}
 
 	overrideTokensList := make([][]string, 0, len(kind.Spec.Overrides))
@@ -103,6 +107,13 @@ func (r *KindRegistry) Register(kind Kind) error {
 			}
 		}
 		overrideTokensList = append(overrideTokensList, tokens)
+	}
+
+	for i, rule := range kind.Spec.Constraints {
+		pathPrefix := fmt.Sprintf("/spec/constraints/%d", i)
+		if err := validateConstraintRule(kind.Ref().String(), pathPrefix, rule, refRulePaths); err != nil {
+			return err
+		}
 	}
 
 	canonSchema, err := CanonicalizeRaw(kind.Spec.Schema)
@@ -185,6 +196,77 @@ func validateOverrideRule(artifact, pathPrefix string, rule OverrideRule) ([]str
 	return tokens, nil
 }
 
+func validateConstraintRule(artifact, pathPrefix string, rule ConstraintRule, refRulePaths map[string]bool) error {
+	if strings.TrimSpace(rule.Path) == "" {
+		return newError(CodeKindInvalid, artifact, pathPrefix+"/path", "constraint rule path cannot be empty")
+	}
+	tokens, err := ParsePointer(rule.Path)
+	if err != nil {
+		return wrapError(CodeKindInvalid, artifact, pathPrefix+"/path", "invalid JSON pointer in constraint rule", err)
+	}
+	if len(tokens) == 0 {
+		return newError(CodeKindInvalid, artifact, pathPrefix+"/path", "constraint rule path cannot be root")
+	}
+
+	switch rule.Type {
+	case ConstraintSumEquals:
+		if rule.RefPath != "" || rule.TargetPath != "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix, "sum-equals does not accept ref_path or target_path")
+		}
+		targetStr := string(rule.Target)
+		if strings.TrimSpace(targetStr) == "" || strings.TrimSpace(targetStr) != targetStr || !json.Valid([]byte(targetStr)) {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/target", fmt.Sprintf("sum-equals target %q must be a valid JSON number", targetStr))
+		}
+		if _, ok := new(big.Rat).SetString(targetStr); !ok {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/target", fmt.Sprintf("sum-equals target %q is not a valid number", targetStr))
+		}
+		return nil
+
+	case ConstraintUniqueBy:
+		if rule.RefPath != "" || rule.TargetPath != "" || string(rule.Target) != "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix, "unique-by does not accept ref_path, target_path, or target")
+		}
+		return nil
+
+	case ConstraintRefMemberOf:
+		if string(rule.Target) != "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/target", "ref-member-of does not accept target")
+		}
+		if strings.TrimSpace(rule.RefPath) == "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/ref_path", "ref-member-of requires ref_path")
+		}
+		refTokens, err := ParsePointer(rule.RefPath)
+		if err != nil {
+			return wrapError(CodeKindInvalid, artifact, pathPrefix+"/ref_path", "invalid JSON pointer in constraint ref_path", err)
+		}
+		if len(refTokens) == 0 {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/ref_path", "constraint ref_path cannot be root")
+		}
+		for _, tok := range refTokens {
+			if tok == "*" {
+				return newError(CodeKindInvalid, artifact, pathPrefix+"/ref_path", "constraint ref_path cannot contain wildcard '*'")
+			}
+		}
+		if !refRulePaths[rule.RefPath] {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/ref_path", fmt.Sprintf("constraint ref_path %q must match a declared ReferenceRule", rule.RefPath))
+		}
+		if strings.TrimSpace(rule.TargetPath) == "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "ref-member-of requires target_path")
+		}
+		targetTokens, err := ParsePointer(rule.TargetPath)
+		if err != nil {
+			return wrapError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "invalid JSON pointer in constraint target_path", err)
+		}
+		if len(targetTokens) == 0 {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "constraint target_path cannot be root")
+		}
+		return nil
+
+	default:
+		return newError(CodeKindInvalid, artifact, pathPrefix+"/type", fmt.Sprintf("unsupported constraint type %q", rule.Type))
+	}
+}
+
 func pathsOverlap(a, b []string) bool {
 	minLen := len(a)
 	if len(b) < minLen {
@@ -262,6 +344,9 @@ func cloneKind(k Kind) Kind {
 				cp.Spec.Overrides[i].Max = &v
 			}
 		}
+	}
+	if k.Spec.Constraints != nil {
+		cp.Spec.Constraints = append([]ConstraintRule(nil), k.Spec.Constraints...)
 	}
 	return cp
 }
