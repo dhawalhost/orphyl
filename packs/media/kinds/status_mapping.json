@@ -1,0 +1,29 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "status_mapping",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["status_type", "mapping"],
+      "properties": {
+        "status_type": { "type": "string" },
+        "mapping": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "references": [],
+    "overrides": [
+      {
+        "path": "/mapping",
+        "operation": "map-entry-add-or-replace",
+        "additionalProperties": true
+      }
+    ]
+  }
+}

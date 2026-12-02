@@ -1,0 +1,14 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "retry_policy",
+  "metadata": {
+    "id": "standard_retry",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "max_attempts": 3,
+    "backoff_ms": 200,
+    "strategy": "fixed"
+  }
+}

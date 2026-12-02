@@ -1,0 +1,16 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "status_mapping",
+  "metadata": {
+    "id": "delivery_status",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "status_type": "delivery",
+    "mapping": {
+      "PENDING": "pending",
+      "COMPLETE": "completed"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "retry_policy",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["max_attempts", "backoff_ms", "strategy"],
+      "properties": {
+        "max_attempts": { "type": "integer", "minimum": 1 },
+        "backoff_ms": { "type": "integer", "minimum": 0 },
+        "strategy": { "type": "string", "enum": ["fixed", "exponential"] }
+      },
+      "additionalProperties": false
+    },
+    "references": [],
+    "overrides": [
+      {
+        "path": "/max_attempts",
+        "operation": "replace-scalar",
+        "min": 1,
+        "max": 10
+      },
+      {
+        "path": "/strategy",
+        "operation": "replace-scalar"
+      }
+    ]
+  }
+}

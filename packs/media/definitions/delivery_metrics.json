@@ -1,0 +1,18 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "datadef",
+  "metadata": {
+    "id": "delivery_metrics",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "fields": [
+      { "id": "delivery_id", "type": "string", "label": "Delivery ID" },
+      { "id": "status_code", "type": "string", "label": "Source Status" },
+      { "id": "canonical_status", "type": "string", "label": "Status" },
+      { "id": "updated_at", "type": "timestamp", "label": "Updated At" },
+      { "id": "publisher", "type": "string", "label": "Publisher" }
+    ]
+  }
+}

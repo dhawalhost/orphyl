@@ -1,0 +1,46 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "view",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["data_source", "columns"],
+      "properties": {
+        "data_source": {
+          "type": "object",
+          "required": ["kind", "id", "version"],
+          "properties": {
+            "kind": { "const": "datadef" },
+            "id": { "type": "string" },
+            "version": { "type": "string" }
+          }
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["field", "visible"],
+            "properties": {
+              "field": { "type": "string" },
+              "visible": { "type": "boolean" },
+              "searchable": { "type": "boolean" },
+              "sortable": { "type": "boolean" },
+              "width": { "type": "integer" }
+            }
+          }
+        }
+      }
+    },
+    "references": [
+      {
+        "path": "/data_source",
+        "target_kind": "datadef"
+      }
+    ],
+    "overrides": []
+  }
+}
