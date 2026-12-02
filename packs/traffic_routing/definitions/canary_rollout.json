@@ -1,0 +1,24 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "traffic_policy",
+  "metadata": {
+    "id": "canary_rollout",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "pool": {
+      "kind": "backend_pool",
+      "id": "api_pool",
+      "version": "1.0.0"
+    },
+    "routes": [
+      { "name": "stable", "backend": "v1" },
+      { "name": "canary", "backend": "v2" }
+    ],
+    "weights": {
+      "v1": 90,
+      "v2": 10
+    }
+  }
+}

@@ -121,6 +121,9 @@ func ApplyOverlay(kind Kind, compiled *CompiledSchema, base Snapshot, scope Scop
 	if err := compiled.Validate(baseRef.String(), effectiveSpec); err != nil {
 		return nil, nil, err
 	}
+	if err := ValidateLocalConstraints(kind, baseRef.String(), effectiveSpec); err != nil {
+		return nil, nil, err
+	}
 
 	return json.RawMessage(effectiveSpec), appliedPaths, nil
 }

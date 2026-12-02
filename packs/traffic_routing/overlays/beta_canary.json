@@ -1,0 +1,24 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "beta-canary",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "traffic_policy",
+      "id": "canary_rollout",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "tenant": "beta"
+    },
+    "changes": {
+      "weights": {
+        "v1": 50,
+        "v2": 50
+      }
+    }
+  }
+}

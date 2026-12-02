@@ -1,0 +1,74 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "traffic_policy",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["pool", "routes", "weights"],
+      "properties": {
+        "pool": {
+          "type": "object",
+          "required": ["kind", "id", "version"],
+          "properties": {
+            "kind": { "const": "backend_pool" },
+            "id": { "type": "string" },
+            "version": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "routes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["name", "backend"],
+            "properties": {
+              "name": { "type": "string" },
+              "backend": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "weights": {
+          "type": "object",
+          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      },
+      "additionalProperties": false
+    },
+    "references": [
+      {
+        "path": "/pool",
+        "target_kind": "backend_pool",
+        "required": true
+      }
+    ],
+    "overrides": [
+      {
+        "path": "/weights",
+        "operation": "map-entry-replace"
+      }
+    ],
+    "constraints": [
+      {
+        "type": "unique-by",
+        "path": "/routes/*/name"
+      },
+      {
+        "type": "ref-member-of",
+        "path": "/routes/*/backend",
+        "ref_path": "/pool",
+        "target_path": "/backends/*/id"
+      },
+      {
+        "type": "sum-equals",
+        "path": "/weights/*",
+        "target": 100
+      }
+    ]
+  }
+}

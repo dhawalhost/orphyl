@@ -25,6 +25,7 @@ const (
 	CodeRefWrongKind      = "REF_WRONG_KIND"
 	CodeRefWrongVersion   = "REF_WRONG_VERSION"
 	CodeGraphCycle        = "GRAPH_CYCLE_DETECTED"
+	CodeConstraintViolation = "CONSTRAINT_VIOLATION"
 
 	CodeOverlayInvalid              = "OVERLAY_INVALID"
 	CodeOverlayStackingNotSupported = "OVERLAY_STACKING_NOT_SUPPORTED"

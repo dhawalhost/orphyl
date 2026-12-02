@@ -105,6 +105,21 @@ func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (Res
 		}
 	}
 
+	effectiveSpecs := make(map[string][]byte, len(nodeKeys))
+	for _, key := range nodeKeys {
+		effectiveSpecs[key] = resolvedDefs[key].Definition.Spec
+	}
+	for _, key := range nodeKeys {
+		rd := resolvedDefs[key]
+		kind, _, err := r.registry.Get(rd.Definition.Kind, rd.KindVersion)
+		if err != nil {
+			return ResolvedGraph{}, err
+		}
+		if err := ValidateGraphConstraints(kind, key, rd.Definition.Spec, effectiveSpecs); err != nil {
+			return ResolvedGraph{}, err
+		}
+	}
+
 	deps := make([]Reference, len(graph.Dependencies))
 	copy(deps, graph.Dependencies)
 
