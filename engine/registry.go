@@ -2,8 +2,10 @@ package engine
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
+	"sync"
 )
 
 type registeredKind struct {
@@ -13,6 +15,7 @@ type registeredKind struct {
 
 // KindRegistry stores pack-defined Kind declarations indexed by (id, version).
 type KindRegistry struct {
+	mu      sync.RWMutex
 	entries map[string]registeredKind
 }
 
@@ -35,11 +38,11 @@ func (r *KindRegistry) Register(kind Kind) error {
 	if kind.Kind != KindType {
 		return newError(CodeKindInvalid, kind.Ref().String(), "/kind", fmt.Sprintf("expected kind %q, got %q", KindType, kind.Kind))
 	}
-	if strings.TrimSpace(kind.Metadata.ID) == "" {
-		return newError(CodeKindInvalid, "", "/metadata/id", "kind metadata.id is required")
+	if err := validateIdentifier(kind.Metadata.ID, "kind metadata.id", CodeKindInvalid, "", "/metadata/id"); err != nil {
+		return err
 	}
-	if strings.TrimSpace(kind.Metadata.Version) == "" {
-		return newError(CodeKindInvalid, kind.Metadata.ID, "/metadata/version", "kind metadata.version is required")
+	if err := validateIdentifier(kind.Metadata.Version, "kind metadata.version", CodeKindInvalid, kind.Metadata.ID, "/metadata/version"); err != nil {
+		return err
 	}
 	if kind.Metadata.Version == "latest" {
 		return newError(CodeKindInvalid, kind.Ref().String(), "/metadata/version", "kind version \"latest\" is not allowed")
@@ -49,7 +52,10 @@ func (r *KindRegistry) Register(kind Kind) error {
 	}
 
 	key := kindKey(kind.Metadata.ID, kind.Metadata.Version)
-	if _, exists := r.entries[key]; exists {
+	r.mu.RLock()
+	_, exists := r.entries[key]
+	r.mu.RUnlock()
+	if exists {
 		return newError(CodeKindAlreadyExists, kind.Ref().String(), "", fmt.Sprintf("kind %s@%s is already registered", kind.Metadata.ID, kind.Metadata.Version))
 	}
 
@@ -58,18 +64,45 @@ func (r *KindRegistry) Register(kind Kind) error {
 		return err
 	}
 
+	refTokensList := make([][]string, 0, len(kind.Spec.References))
 	for i, rule := range kind.Spec.References {
 		pathPrefix := fmt.Sprintf("/spec/references/%d", i)
-		if err := validateReferenceRule(kind.Ref().String(), pathPrefix, rule); err != nil {
+		tokens, err := validateReferenceRule(kind.Ref().String(), pathPrefix, rule)
+		if err != nil {
 			return err
 		}
+		for j, prev := range refTokensList {
+			if pathsOverlap(tokens, prev) {
+				if kind.Spec.References[j].Path == rule.Path {
+					return newError(CodeKindInvalid, kind.Ref().String(), pathPrefix+"/path", fmt.Sprintf("duplicate reference rule path %q", rule.Path))
+				}
+				return newError(CodeKindInvalid, kind.Ref().String(), pathPrefix+"/path", fmt.Sprintf("reference rule path %q overlaps with %q", rule.Path, kind.Spec.References[j].Path))
+			}
+		}
+		refTokensList = append(refTokensList, tokens)
 	}
 
+	overrideTokensList := make([][]string, 0, len(kind.Spec.Overrides))
 	for i, rule := range kind.Spec.Overrides {
 		pathPrefix := fmt.Sprintf("/spec/overrides/%d", i)
-		if err := validateOverrideRule(kind.Ref().String(), pathPrefix, rule); err != nil {
+		tokens, err := validateOverrideRule(kind.Ref().String(), pathPrefix, rule)
+		if err != nil {
 			return err
 		}
+		for j, prev := range overrideTokensList {
+			if pathsOverlap(tokens, prev) {
+				if kind.Spec.Overrides[j].Path == rule.Path {
+					return newError(CodeKindInvalid, kind.Ref().String(), pathPrefix+"/path", fmt.Sprintf("duplicate override rule path %q", rule.Path))
+				}
+				return newError(CodeKindInvalid, kind.Ref().String(), pathPrefix+"/path", fmt.Sprintf("override rule path %q overlaps with %q", rule.Path, kind.Spec.Overrides[j].Path))
+			}
+		}
+		for j, refTokens := range refTokensList {
+			if pathsOverlap(tokens, refTokens) {
+				return newError(CodeKindInvalid, kind.Ref().String(), pathPrefix+"/path", fmt.Sprintf("override rule path %q overlaps with reference rule %q", rule.Path, kind.Spec.References[j].Path))
+			}
+		}
+		overrideTokensList = append(overrideTokensList, tokens)
 	}
 
 	canonSchema, err := CanonicalizeRaw(kind.Spec.Schema)
@@ -79,6 +112,11 @@ func (r *KindRegistry) Register(kind Kind) error {
 	cloned := cloneKind(kind)
 	cloned.Spec.Schema = canonSchema
 
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, exists := r.entries[key]; exists {
+		return newError(CodeKindAlreadyExists, kind.Ref().String(), "", fmt.Sprintf("kind %s@%s is already registered", kind.Metadata.ID, kind.Metadata.Version))
+	}
 	r.entries[key] = registeredKind{
 		kind:     cloned,
 		compiled: compiled,
@@ -86,53 +124,88 @@ func (r *KindRegistry) Register(kind Kind) error {
 	return nil
 }
 
-func validateReferenceRule(artifact, pathPrefix string, rule ReferenceRule) error {
+func validateReferenceRule(artifact, pathPrefix string, rule ReferenceRule) ([]string, error) {
 	if strings.TrimSpace(rule.Path) == "" {
-		return newError(CodeKindInvalid, artifact, pathPrefix+"/path", "reference rule path cannot be empty")
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/path", "reference rule path cannot be empty")
 	}
 	tokens, err := ParsePointer(rule.Path)
 	if err != nil {
-		return wrapError(CodeKindInvalid, artifact, pathPrefix+"/path", "invalid JSON pointer in reference rule", err)
+		return nil, wrapError(CodeKindInvalid, artifact, pathPrefix+"/path", "invalid JSON pointer in reference rule", err)
 	}
 	if len(tokens) == 0 {
-		return newError(CodeKindInvalid, artifact, pathPrefix+"/path", "reference rule path must point inside spec")
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/path", "reference rule path must point inside spec")
 	}
-	if strings.TrimSpace(rule.TargetKind) == "" {
-		return newError(CodeKindInvalid, artifact, pathPrefix+"/target_kind", "reference rule target_kind cannot be empty")
+	if err := validateIdentifier(rule.TargetKind, "reference rule target_kind", CodeKindInvalid, artifact, pathPrefix+"/target_kind"); err != nil {
+		return nil, err
 	}
-	return nil
+	if rule.TargetKind == KindType || rule.TargetKind == OverlayType {
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/target_kind", fmt.Sprintf("reference rule target_kind cannot be reserved meta-kind %q", rule.TargetKind))
+	}
+	return tokens, nil
 }
 
-func validateOverrideRule(artifact, pathPrefix string, rule OverrideRule) error {
+func validateOverrideRule(artifact, pathPrefix string, rule OverrideRule) ([]string, error) {
 	if strings.TrimSpace(rule.Path) == "" {
-		return newError(CodeKindInvalid, artifact, pathPrefix+"/path", "override rule path cannot be empty")
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/path", "override rule path cannot be empty")
 	}
 	tokens, err := ParsePointer(rule.Path)
 	if err != nil {
-		return wrapError(CodeKindInvalid, artifact, pathPrefix+"/path", "invalid JSON pointer in override rule", err)
+		return nil, wrapError(CodeKindInvalid, artifact, pathPrefix+"/path", "invalid JSON pointer in override rule", err)
 	}
 	if len(tokens) == 0 {
-		return newError(CodeKindInvalid, artifact, pathPrefix+"/path", "override rule path cannot be root")
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/path", "override rule path cannot be root")
 	}
 	for _, tok := range tokens {
 		if tok == "*" {
-			return newError(CodeOverlayArrayNotAllowed, artifact, pathPrefix+"/path", "array wildcard '*' is not allowed in override rule paths")
+			return nil, newError(CodeOverlayArrayNotAllowed, artifact, pathPrefix+"/path", "array wildcard '*' is not allowed in override rule paths")
 		}
 	}
 	switch rule.Operation {
 	case OpReplaceScalar, OpMapEntryAddOrReplace, OpMapEntryReplace:
 	default:
-		return newError(CodeOverlayUnsupportedOp, artifact, pathPrefix+"/operation", fmt.Sprintf("unsupported override operation %q", rule.Operation))
+		return nil, newError(CodeOverlayUnsupportedOp, artifact, pathPrefix+"/operation", fmt.Sprintf("unsupported override operation %q", rule.Operation))
 	}
-	if rule.Min != nil && rule.Max != nil && *rule.Min > *rule.Max {
-		return newError(CodeKindInvalid, artifact, pathPrefix, fmt.Sprintf("override rule min (%v) exceeds max (%v)", *rule.Min, *rule.Max))
+	if rule.Min != nil || rule.Max != nil {
+		if rule.Operation != OpReplaceScalar {
+			return nil, newError(CodeKindInvalid, artifact, pathPrefix, fmt.Sprintf("min/max bounds are only supported on %q override rules", OpReplaceScalar))
+		}
+		if rule.Min != nil && (math.IsNaN(*rule.Min) || math.IsInf(*rule.Min, 0)) {
+			return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/min", "override rule min must be a finite number")
+		}
+		if rule.Max != nil && (math.IsNaN(*rule.Max) || math.IsInf(*rule.Max, 0)) {
+			return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/max", "override rule max must be a finite number")
+		}
+		if rule.Min != nil && rule.Max != nil && *rule.Min > *rule.Max {
+			return nil, newError(CodeKindInvalid, artifact, pathPrefix, fmt.Sprintf("override rule min (%v) exceeds max (%v)", *rule.Min, *rule.Max))
+		}
 	}
-	return nil
+	if rule.AdditionalProperties && rule.Operation != OpMapEntryAddOrReplace {
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/additionalProperties", fmt.Sprintf("additionalProperties is only valid with %q", OpMapEntryAddOrReplace))
+	}
+	return tokens, nil
+}
+
+func pathsOverlap(a, b []string) bool {
+	minLen := len(a)
+	if len(b) < minLen {
+		minLen = len(b)
+	}
+	for i := 0; i < minLen; i++ {
+		if a[i] == "*" || b[i] == "*" {
+			continue
+		}
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Get retrieves a registered Kind and its compiled JSON Schema by exact id and version.
 func (r *KindRegistry) Get(kindID, version string) (Kind, *CompiledSchema, error) {
+	r.mu.RLock()
 	entry, ok := r.entries[kindKey(kindID, version)]
+	r.mu.RUnlock()
 	if !ok {
 		return Kind{}, nil, newError(CodeKindNotFound, fmt.Sprintf("%s@%s", kindID, version), "", fmt.Sprintf("kind %s@%s is not registered", kindID, version))
 	}
@@ -141,6 +214,8 @@ func (r *KindRegistry) Get(kindID, version string) (Kind, *CompiledSchema, error
 
 // Versions returns all registered versions for kindID in sorted deterministic order.
 func (r *KindRegistry) Versions(kindID string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	var versions []string
 	for _, entry := range r.entries {
 		if entry.kind.Metadata.ID == kindID {
@@ -153,6 +228,8 @@ func (r *KindRegistry) Versions(kindID string) []string {
 
 // List returns all registered Kinds sorted deterministically by (id, version).
 func (r *KindRegistry) List() []Kind {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
 	kinds := make([]Kind, 0, len(r.entries))
 	for _, entry := range r.entries {
 		kinds = append(kinds, cloneKind(entry.kind))

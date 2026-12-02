@@ -91,8 +91,8 @@ func TestKindRegistry(t *testing.T) {
 		ext := statusMappingKind("1.0.0")
 		ext.Spec.Schema = json.RawMessage(`{"$ref": "https://example.com/schema.json"}`)
 		err := reg.Register(ext)
-		if !engine.HasCode(err, engine.CodeSchemaInvalid) && !engine.HasCode(err, engine.CodeSchemaExternalRefBlocked) {
-			t.Fatalf("expected schema error for external ref, got %v", err)
+		if !engine.HasCode(err, engine.CodeSchemaExternalRefBlocked) {
+			t.Fatalf("expected %s for external ref, got %v", engine.CodeSchemaExternalRefBlocked, err)
 		}
 	})
 

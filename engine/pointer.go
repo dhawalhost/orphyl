@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -82,7 +83,7 @@ func escapeToken(tok string) string {
 	return strings.ReplaceAll(escaped, "/", "~1")
 }
 
-// GetAtPointer looks up a value inside decoded JSON object maps using an RFC 6901 pointer.
+// GetAtPointer looks up a value inside decoded JSON objects and arrays using an RFC 6901 pointer.
 func GetAtPointer(doc any, ptr string) (any, bool, error) {
 	tokens, err := ParsePointer(ptr)
 	if err != nil {
@@ -90,15 +91,41 @@ func GetAtPointer(doc any, ptr string) (any, bool, error) {
 	}
 	cur := doc
 	for _, tok := range tokens {
-		m, ok := cur.(map[string]any)
-		if !ok {
+		switch node := cur.(type) {
+		case map[string]any:
+			next, exists := node[tok]
+			if !exists {
+				return nil, false, nil
+			}
+			cur = next
+		case []any:
+			idx, ok := parseRFC6901ArrayIndex(tok, len(node))
+			if !ok {
+				return nil, false, nil
+			}
+			cur = node[idx]
+		default:
 			return nil, false, nil
 		}
-		next, exists := m[tok]
-		if !exists {
-			return nil, false, nil
-		}
-		cur = next
 	}
 	return cur, true, nil
+}
+
+func parseRFC6901ArrayIndex(tok string, length int) (int, bool) {
+	if tok == "" {
+		return 0, false
+	}
+	if len(tok) > 1 && tok[0] == '0' {
+		return 0, false
+	}
+	for i := 0; i < len(tok); i++ {
+		if tok[i] < '0' || tok[i] > '9' {
+			return 0, false
+		}
+	}
+	idx, err := strconv.Atoi(tok)
+	if err != nil || idx < 0 || idx >= length {
+		return 0, false
+	}
+	return idx, true
 }

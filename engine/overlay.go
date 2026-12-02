@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"sort"
 	"strings"
 )
@@ -16,17 +17,23 @@ func ValidateOverlayEnvelope(ov Overlay) error {
 	if ov.Kind != OverlayType {
 		return newError(CodeOverlayInvalid, artifact, "/kind", fmt.Sprintf("expected kind %q, got %q", OverlayType, ov.Kind))
 	}
-	if strings.TrimSpace(ov.Metadata.ID) == "" {
-		return newError(CodeOverlayInvalid, artifact, "/metadata/id", "overlay metadata.id is required")
+	if err := validateIdentifier(ov.Metadata.ID, "overlay metadata.id", CodeOverlayInvalid, artifact, "/metadata/id"); err != nil {
+		return err
 	}
-	if strings.TrimSpace(ov.Metadata.Version) == "" {
-		return newError(CodeOverlayInvalid, artifact, "/metadata/version", "overlay metadata.version is required")
+	if err := validateIdentifier(ov.Metadata.Version, "overlay metadata.version", CodeOverlayInvalid, artifact, "/metadata/version"); err != nil {
+		return err
 	}
 	if ov.Metadata.Version == "latest" {
 		return newError(CodeOverlayInvalid, artifact, "/metadata/version", "overlay version \"latest\" is not allowed")
 	}
 	if err := ov.Spec.Target.Validate(artifact, "/spec/target"); err != nil {
 		return err
+	}
+	if ov.Spec.Scope.Tenant != "" && strings.TrimSpace(ov.Spec.Scope.Tenant) != ov.Spec.Scope.Tenant {
+		return newError(CodeOverlayInvalid, artifact, "/spec/scope/tenant", "overlay scope tenant must not be whitespace-only or have leading/trailing whitespace")
+	}
+	if ov.Spec.Scope.Environment != "" && strings.TrimSpace(ov.Spec.Scope.Environment) != ov.Spec.Scope.Environment {
+		return newError(CodeOverlayInvalid, artifact, "/spec/scope/environment", "overlay scope environment must not be whitespace-only or have leading/trailing whitespace")
 	}
 	if strings.TrimSpace(ov.Spec.Scope.Tenant) == "" && strings.TrimSpace(ov.Spec.Scope.Environment) == "" {
 		return newError(CodeOverlayInvalid, artifact, "/spec/scope", "overlay scope must specify tenant or environment")
@@ -44,6 +51,9 @@ func ValidateOverlayEnvelope(ov Overlay) error {
 // ApplyOverlay purely and atomically applies a single validated Overlay to a base Snapshot.
 // It never mutates base and validates the final effective spec against compiled.
 func ApplyOverlay(kind Kind, compiled *CompiledSchema, base Snapshot, scope Scope, ov Overlay) (json.RawMessage, map[string]bool, error) {
+	if compiled == nil {
+		return nil, nil, newError(CodeSchemaInvalid, base.Definition.Ref().String(), "/spec/schema", "compiled schema is required")
+	}
 	if err := ValidateOverlayEnvelope(ov); err != nil {
 		return nil, nil, err
 	}
@@ -198,15 +208,27 @@ func applyRule(
 			if !isNum {
 				return newError(CodeOverlayTypeMismatch, ovArtifact, specPath, "numeric value required for min/max constrained override")
 			}
-			f, err := num.Float64()
-			if err != nil {
-				return wrapError(CodeOverlayTypeMismatch, ovArtifact, specPath, "invalid numeric value", err)
+			valRat, ok := new(big.Rat).SetString(string(num))
+			if !ok {
+				return newError(CodeOverlayTypeMismatch, ovArtifact, specPath, fmt.Sprintf("invalid numeric value %q", num))
 			}
-			if rule.Min != nil && f < *rule.Min {
-				return newError(CodeOverlayConstraintViolation, ovArtifact, specPath, fmt.Sprintf("value %v is below minimum %v", f, *rule.Min))
+			if rule.Min != nil {
+				minRat := new(big.Rat).SetFloat64(*rule.Min)
+				if minRat == nil {
+					return newError(CodeKindInvalid, ovArtifact, specPath, "invalid non-finite min bound")
+				}
+				if valRat.Cmp(minRat) < 0 {
+					return newError(CodeOverlayConstraintViolation, ovArtifact, specPath, fmt.Sprintf("value %s is below minimum %v", num, *rule.Min))
+				}
 			}
-			if rule.Max != nil && f > *rule.Max {
-				return newError(CodeOverlayConstraintViolation, ovArtifact, specPath, fmt.Sprintf("value %v exceeds maximum %v", f, *rule.Max))
+			if rule.Max != nil {
+				maxRat := new(big.Rat).SetFloat64(*rule.Max)
+				if maxRat == nil {
+					return newError(CodeKindInvalid, ovArtifact, specPath, "invalid non-finite max bound")
+				}
+				if valRat.Cmp(maxRat) > 0 {
+					return newError(CodeOverlayConstraintViolation, ovArtifact, specPath, fmt.Sprintf("value %s exceeds maximum %v", num, *rule.Max))
+				}
 			}
 		}
 		baseParent[key] = val

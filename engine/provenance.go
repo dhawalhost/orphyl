@@ -32,9 +32,10 @@ func walkProvenance(
 
 	if ov != nil && appliedPaths[prefix] {
 		out[prefix] = Provenance{
-			Source:  ProvenanceSourceOverlay,
-			Overlay: ov.Metadata.ID + "@" + ov.Metadata.Version,
-			Tenant:  ov.Spec.Scope.Tenant,
+			Source:      ProvenanceSourceOverlay,
+			Overlay:     ov.Metadata.ID + "@" + ov.Metadata.Version,
+			Tenant:      ov.Spec.Scope.Tenant,
+			Environment: ov.Spec.Scope.Environment,
 		}
 		return
 	}

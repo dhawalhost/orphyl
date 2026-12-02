@@ -3,6 +3,7 @@ package pack_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dhawalhost/orphyl/engine"
@@ -66,4 +67,59 @@ func TestLoadInvalidOverlayFixtureRejectedAtApply(t *testing.T) {
 	if !engine.HasCode(err, engine.CodeOverlayPathNotAllowed) {
 		t.Fatalf("expected %s, got %v", engine.CodeOverlayPathNotAllowed, err)
 	}
+}
+
+func TestLoadUnknownEnvelopeFieldsRejected(t *testing.T) {
+	t.Run("unknown field in Kind rejected", func(t *testing.T) {
+		tmp := t.TempDir()
+		kindsDir := filepath.Join(tmp, "kinds")
+		defsDir := filepath.Join(tmp, "definitions")
+		if err := os.MkdirAll(kindsDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(defsDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		badKind := `{
+		  "apiVersion": "config/v1",
+		  "kind": "Kind",
+		  "metadata": { "id": "cfg", "version": "1.0.0" },
+		  "spec": {
+		    "schema": { "type": "object" },
+		    "references": [{ "path": "/ref", "targetKind": "other" }]
+		  }
+		}`
+		if err := os.WriteFile(filepath.Join(kindsDir, "cfg.json"), []byte(badKind), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err := pack.LoadDir(tmp)
+		if err == nil || !strings.Contains(err.Error(), "unknown field") {
+			t.Fatalf("expected unknown field error, got %v", err)
+		}
+	})
+
+	t.Run("unknown field in Overlay rejected", func(t *testing.T) {
+		ovPath := filepath.Join(t.TempDir(), "ov.json")
+		badOv := `{
+		  "apiVersion": "config/v1",
+		  "kind": "Overlay",
+		  "metadata": { "id": "ov1", "version": "1.0.0" },
+		  "spec": {
+		    "target": { "kind": "cfg", "id": "x", "version": "1.0.0" },
+		    "scope": { "tenant": "acme" },
+		    "changes": { "a": 1 },
+		    "extra_field": true
+		  }
+		}`
+		if err := os.WriteFile(ovPath, []byte(badOv), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		_, err := pack.LoadOverlayFile(ovPath)
+		if err == nil || !strings.Contains(err.Error(), "unknown field") {
+			t.Fatalf("expected unknown field error, got %v", err)
+		}
+	})
 }

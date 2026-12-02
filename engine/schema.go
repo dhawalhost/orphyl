@@ -13,9 +13,14 @@ type CompiledSchema struct {
 	schema *jsonschema.Schema
 }
 
-type blockingURLLoader struct{}
+type blockingURLLoader struct {
+	blockedURL string
+}
 
-func (blockingURLLoader) Load(url string) (any, error) {
+func (l *blockingURLLoader) Load(url string) (any, error) {
+	if l.blockedURL == "" {
+		l.blockedURL = url
+	}
 	return nil, newError(
 		CodeSchemaExternalRefBlocked,
 		"",
@@ -40,9 +45,10 @@ func CompileSchema(kindID, kindVersion string, rawSchema json.RawMessage) (*Comp
 		return nil, newError(CodeSchemaInvalid, artifact, "/spec/schema", "schema must be a JSON object")
 	}
 
+	loader := &blockingURLLoader{}
 	compiler := jsonschema.NewCompiler()
 	compiler.DefaultDraft(jsonschema.Draft2020)
-	compiler.UseLoader(blockingURLLoader{})
+	compiler.UseLoader(loader)
 
 	resourceURL := fmt.Sprintf("mem://kind/%s/%s.json", kindID, kindVersion)
 	if err := compiler.AddResource(resourceURL, schemaDoc); err != nil {
@@ -51,6 +57,15 @@ func CompileSchema(kindID, kindVersion string, rawSchema json.RawMessage) (*Comp
 
 	sch, err := compiler.Compile(resourceURL)
 	if err != nil {
+		if loader.blockedURL != "" {
+			return nil, wrapError(
+				CodeSchemaExternalRefBlocked,
+				artifact,
+				loader.blockedURL,
+				fmt.Sprintf("external schema $ref %q is blocked; Kind schemas must be self-contained", loader.blockedURL),
+				err,
+			)
+		}
 		return nil, wrapError(CodeSchemaInvalid, artifact, "/spec/schema", fmt.Sprintf("failed to compile JSON schema: %v", err), err)
 	}
 

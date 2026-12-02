@@ -48,6 +48,18 @@ go run ./cmd/orphyl resolve \
   --overlay ./packs/service_policy/overlays/enterprise_retry.json
 ```
 
+## Examples
+
+See [examples/README.md](examples/README.md) for complete runnable integration apps:
+
+```bash
+# 1. Pack-backed HTTP microservice (endpoint + retry policy resolution, overlay dry-run)
+go run ./examples/http-config-service --demo --pack ./packs/service_policy
+
+# 2. Programmatic code-first Go embedding (zero disk I/O, transitive retry_policy overlay)
+go run ./examples/service-policy-client
+```
+
 ## Running Tests
 
 ```bash
@@ -58,5 +70,10 @@ go vet ./...
 
 ## Documentation
 
+- [Core Engine Architecture](docs/core-architecture.md) — standalone Core (`engine/`, `pack/`, `cmd/orphyl/`) boundaries, package map, resolution pipeline, determinism guarantees, and deltas vs. the original handoff.
+- [Platform & Capabilities Architecture](docs/platform-architecture.md) — planned modular platform layers built *on top of* Core (Dynamic UI, Rules/Decisions, Expressions, Templates, Transforms, Workflows, Registry/Control Plane).
+- [Provisional v0 Specification](docs/spec-v0.md) — envelope schemas, typed references, overlay rules, effective provenance, and complete error code reference.
+- [Pack Authoring Guide](docs/pack-authoring.md) — pack layout, authoring Kinds/Definitions/Overlays, and troubleshooting.
+- [Embedding & CLI Reference](docs/embedding-and-cli.md) — Go library integration guide and `orphyl` CLI commands.
 - [Project Status & Roadmap](docs/status.md) — completed milestones, provisional v0 decisions, and open design questions.
 - [Architecture & Development Handoff](docs/handoff.md) — original design export, product thesis, and domain examples.

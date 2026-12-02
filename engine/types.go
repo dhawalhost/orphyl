@@ -100,13 +100,32 @@ func (r Reference) String() string {
 	return fmt.Sprintf("%s/%s@%s", r.Kind, r.ID, r.Version)
 }
 
-// Validate checks that all reference fields are present and not "latest".
+// Validate checks that all reference fields are valid identifiers and not "latest".
 func (r Reference) Validate(artifact, path string) error {
-	if strings.TrimSpace(r.Kind) == "" || strings.TrimSpace(r.ID) == "" || strings.TrimSpace(r.Version) == "" {
-		return newError(CodeRefMalformed, artifact, path, "reference must specify non-empty kind, id, and version")
+	if err := validateIdentifier(r.Kind, "kind", CodeRefMalformed, artifact, path); err != nil {
+		return err
+	}
+	if err := validateIdentifier(r.ID, "id", CodeRefMalformed, artifact, path); err != nil {
+		return err
+	}
+	if err := validateIdentifier(r.Version, "version", CodeRefMalformed, artifact, path); err != nil {
+		return err
 	}
 	if r.Version == "latest" {
 		return newError(CodeRefInvalidVersion, artifact, path, "reference version \"latest\" is not allowed; exact version required")
+	}
+	return nil
+}
+
+func validateIdentifier(val, fieldName, code, artifact, path string) error {
+	if strings.TrimSpace(val) == "" {
+		return newError(code, artifact, path, fmt.Sprintf("%s is required", fieldName))
+	}
+	if strings.ContainsAny(val, " \t\r\n") {
+		return newError(code, artifact, path, fmt.Sprintf("%s %q must not contain whitespace", fieldName, val))
+	}
+	if strings.ContainsAny(val, "/@") {
+		return newError(code, artifact, path, fmt.Sprintf("%s %q must not contain '/' or '@'", fieldName, val))
 	}
 	return nil
 }
@@ -152,10 +171,11 @@ type Scope struct {
 
 // Provenance attributes an effective value path to either base or an overlay.
 type Provenance struct {
-	Source     string `json:"source"`
-	Definition string `json:"definition,omitempty"`
-	Overlay    string `json:"overlay,omitempty"`
-	Tenant     string `json:"tenant,omitempty"`
+	Source      string `json:"source"`
+	Definition  string `json:"definition,omitempty"`
+	Overlay     string `json:"overlay,omitempty"`
+	Tenant      string `json:"tenant,omitempty"`
+	Environment string `json:"environment,omitempty"`
 }
 
 // ResolvedDefinition holds the effective Definition and its effective-value provenance.

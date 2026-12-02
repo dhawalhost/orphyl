@@ -19,8 +19,9 @@ If repository code and `docs/handoff.md` conflict, identify and explain the conf
 
 ## Architecture Boundaries
 
-- **Core (`engine/`):** Strictly domain-agnostic. Zero domain-specific or vertical logic. Resolution must be pure and deterministic (no I/O, no clock, no randomness, no map-order-dependent output).
+- **Core (`engine/`):** Strictly domain-agnostic and standalone. Zero domain-specific or platform-runtime logic. Resolution must be pure and deterministic (no I/O, no clock, no randomness, no map-order-dependent output). Strict one-way dependency rule: `engine/` never imports platform modules.
 - **Packs & Loader (`pack/`, `packs/`):** Pack schemas, definitions, typed reference rules, override policies, and filesystem pack loading.
+- **Platform Capabilities (Planned, Built on Top of Core):** Dynamic UI, Rules/Decisions, Expressions, Templates, Transforms, Workflows, and Registry/Control Plane live in separate modules/packs above `engine/` (`docs/platform-architecture.md`).
 - **Host Applications:** Own persistence, auth/security, transactions, external integrations, queries/training/prediction/checkout, UI rendering, and side effects.
 
 ## Provisional v0 Constraints
@@ -36,11 +37,13 @@ Do not violate these unless explicitly approved by the project owner:
 - Atomic overlay application: an invalid overlay must never produce a partial result.
 - External JSON Schema `$ref` resolution is blocked (`SCHEMA_EXTERNAL_REF_BLOCKED`).
 
-## Deferred Scope
+## Deferred Scope (Not Yet in Implementation)
 
-Do not introduce unless explicitly requested: CEL, expression evaluation, decision/rule tables, transforms, UI renderer, registry UI, SaaS/control plane, workflow engine, migration engine, plugin systems, or full provenance history.
+Architected separately in `docs/platform-architecture.md` and deferred from implementation until Core capabilities mature and the project owner prioritizes them: CEL, expression evaluation, decision/rule tables, transforms, templates, UI renderer, registry UI, SaaS/control plane, workflow engine, migration engine, plugin systems, and full provenance history. Do not introduce any of these into `engine/`.
 
 ## Work Style & Milestone Reporting
+
+- Keep new examples, docs, and packs generic and domain-neutral rather than tied to one vertical domain.
 
 - Challenge assumptions when evidence warrants it; avoid premature abstraction.
 - Keep the specification provisional—let prototype tests and real integration drive spec changes.
@@ -49,5 +52,7 @@ Do not introduce unless explicitly requested: CEL, expression evaluation, decisi
 
 ## References
 
+- Core engine architecture: `docs/core-architecture.md`
+- Platform & capabilities architecture: `docs/platform-architecture.md`
 - Living state & open questions: `docs/status.md`
 - Original design export: `docs/handoff.md`

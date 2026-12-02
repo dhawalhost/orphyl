@@ -38,7 +38,7 @@ func ExtractReferences(kind Kind, artifact string, specJSON []byte) ([]Extracted
 		if err != nil {
 			return nil, wrapError(CodeKindInvalid, kind.Ref().String(), rule.Path, "invalid reference rule path", err)
 		}
-		matches, err := collectMatches(doc, tokens, "/spec")
+		matches, err := collectMatches(artifact, doc, tokens, "/spec", rule.Required)
 		if err != nil {
 			return nil, err
 		}
@@ -77,7 +77,7 @@ type pathValue struct {
 	val  any
 }
 
-func collectMatches(cur any, tokens []string, curPath string) ([]pathValue, error) {
+func collectMatches(artifact string, cur any, tokens []string, curPath string, required bool) ([]pathValue, error) {
 	if len(tokens) == 0 {
 		return []pathValue{{path: curPath, val: cur}}, nil
 	}
@@ -92,9 +92,12 @@ func collectMatches(cur any, tokens []string, curPath string) ([]pathValue, erro
 		var out []pathValue
 		for i, item := range arr {
 			childPath := JoinPointer(curPath, fmt.Sprintf("%d", i))
-			sub, err := collectMatches(item, rest, childPath)
+			sub, err := collectMatches(artifact, item, rest, childPath, required)
 			if err != nil {
 				return nil, err
+			}
+			if required && len(sub) == 0 {
+				return nil, newError(CodeRefMalformed, artifact, JoinPointer(childPath, rest...), "required reference is missing")
 			}
 			out = append(out, sub...)
 		}
@@ -109,7 +112,7 @@ func collectMatches(cur any, tokens []string, curPath string) ([]pathValue, erro
 	if !exists {
 		return nil, nil
 	}
-	return collectMatches(next, rest, JoinPointer(curPath, tok))
+	return collectMatches(artifact, next, rest, JoinPointer(curPath, tok), required)
 }
 
 func parseRefObject(artifact, path string, val any) (Reference, error) {
@@ -139,6 +142,9 @@ func parseRefObject(artifact, path string, val any) (Reference, error) {
 // ValidateReferences extracts and verifies all typed references from snap against store.
 // Returns deduplicated target References in deterministic order.
 func ValidateReferences(store *DefinitionStore, registry *KindRegistry, snap Snapshot) ([]Reference, error) {
+	if store == nil || registry == nil {
+		return nil, newError(CodeDefInvalid, snap.Definition.Ref().String(), "", "reference validation requires non-nil store and registry")
+	}
 	kind, _, err := registry.Get(snap.Definition.Kind, snap.KindVersion)
 	if err != nil {
 		return nil, err

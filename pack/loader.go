@@ -130,6 +130,7 @@ func decodeStrictFile(path string, target any) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
+	dec.DisallowUnknownFields()
 	if err := dec.Decode(target); err != nil {
 		return err
 	}

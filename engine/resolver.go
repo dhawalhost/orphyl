@@ -22,6 +22,9 @@ func NewResolver(registry *KindRegistry, store *DefinitionStore) *Resolver {
 // Resolve resolves root and all transitive dependencies for scope and at most one explicit overlay.
 // Resolution is pure, deterministic, side-effect-free, and never mutates store snapshots.
 func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (ResolvedGraph, error) {
+	if r == nil || r.registry == nil || r.store == nil {
+		return ResolvedGraph{}, newError(CodeDefInvalid, root.String(), "", "resolver requires non-nil registry and store")
+	}
 	if len(overlays) > 1 {
 		return ResolvedGraph{}, newError(
 			CodeOverlayStackingNotSupported,
