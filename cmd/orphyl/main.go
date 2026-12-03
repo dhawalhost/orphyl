@@ -1,17 +1,23 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
+	"os/signal"
 	"sort"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/pack"
+	"github.com/dhawalhost/orphyl/studio"
 )
 
 type multiFlag []string
@@ -46,6 +52,8 @@ func main() {
 		err = runDiff(args)
 	case "migrate":
 		err = runMigrate(args)
+	case "studio":
+		err = runStudio(args)
 	case "-h", "--help", "help":
 		printUsage()
 		return
@@ -68,7 +76,8 @@ Commands:
   graph     --pack <dir> --root <kind>/<id>@<version>
   resolve   --pack <dir> --root <kind>/<id>@<version> [--tenant <t>] [--env <e>] [--overlay <file>]...
   diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--tenant <t>] [--env <e>] [--overlay <file>]...
-  migrate   --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]`)
+  migrate   --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]
+  studio    --pack <dir> [--addr <host:port>] [--write]`)
 }
 
 func runValidate(args []string) error {
@@ -309,6 +318,56 @@ func runMigrate(args []string) error {
 		})
 	}
 	return writeJSON(res)
+}
+
+func runStudio(args []string) error {
+	fs := flag.NewFlagSet("studio", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	packDir := fs.String("pack", "", "path to pack directory")
+	addr := fs.String("addr", "127.0.0.1:8080", "HTTP listen address")
+	write := fs.Bool("write", false, "persist authored Definitions, Overlays, and Migrations to --pack directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *packDir == "" {
+		return fmt.Errorf("--pack is required")
+	}
+
+	srv, err := studio.NewServerFromPack(*packDir, studio.Options{Writable: *write})
+	if err != nil {
+		return err
+	}
+
+	httpSrv := &http.Server{
+		Addr:              *addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	errCh := make(chan error, 1)
+	go func() {
+		mode := "read-only disk (session in-memory)"
+		if *write {
+			mode = "writable (--write enabled)"
+		}
+		fmt.Fprintf(os.Stderr, "Orphyl Studio listening on http://%s (pack: %s, mode: %s)\n", *addr, *packDir, mode)
+		if lErr := httpSrv.ListenAndServe(); lErr != nil && !errors.Is(lErr, http.ErrServerClosed) {
+			errCh <- lErr
+		}
+		close(errCh)
+	}()
+
+	select {
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(shutdownCtx)
+	case lErr := <-errCh:
+		return lErr
+	}
 }
 
 func loadOverlays(paths []string) ([]engine.Overlay, error) {

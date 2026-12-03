@@ -6,10 +6,11 @@ Orphyl is designed first as an embeddable Go library (`engine/` and `pack/`) wit
 
 ## 1. Embedding Orphyl in a Go Host Application
 
-Import the core packages:
+Import the core and platform packages:
 - `github.com/dhawalhost/orphyl/engine` — pure registry, store, graph, overlay, resolver, provenance, diff, and error types.
 - `github.com/dhawalhost/orphyl/pack` — optional filesystem pack loader (`LoadDir`, `LoadOverlayFile`, `ValidatePack`).
 - `github.com/dhawalhost/orphyl/migrate` — optional explicit Kind-version migration runner (`ValidateMigration`, `Run`, `LoadFile`, `WriteResult`).
+- `github.com/dhawalhost/orphyl/studio` — optional HTTP API and embedded React + TypeScript + Tailwind Web UI (`NewServer`, `NewServerFromPack`, `Handler()`).
 
 > If your host app loads Kinds, Definitions, or Overlays from a database or embedded assets instead of disk, construct `engine.NewKindRegistry()` and `engine.NewDefinitionStore(reg)` directly and skip `pack.LoadDir`.
 
@@ -218,4 +219,17 @@ go run ./cmd/orphyl migrate \
   --target retry_policy/standard_retry@1.0.0 \
   --new-version 2.0.0 \
   --overlay ./packs/service_policy/overlays/enterprise_retry.json
+```
+
+---
+
+### `studio`
+Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`). End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
+
+```bash
+# Start read-only-disk studio on http://127.0.0.1:8080
+go run ./cmd/orphyl studio --pack ./packs/traffic_routing
+
+# Optional: persist newly created definitions, overlays, and migrations to disk
+go run ./cmd/orphyl studio --pack ./packs/service_policy --addr 127.0.0.1:8080 --write
 ```
