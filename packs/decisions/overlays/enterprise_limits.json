@@ -1,0 +1,22 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "enterprise-limits",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "threshold_profile",
+      "id": "standard_limits",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "tenant": "enterprise"
+    },
+    "changes": {
+      "max_auto_approve_amount": 5000,
+      "max_risk_score": 65
+    }
+  }
+}

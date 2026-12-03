@@ -136,3 +136,39 @@ func TestLayer0PackagesDoNotImportPlatformModules(t *testing.T) {
 		}
 	}
 }
+
+func TestDecisionPackagePurityAndBoundaries(t *testing.T) {
+	pkgs := listPackages(t, "./decision/...")
+	if len(pkgs) == 0 {
+		t.Fatal("expected at least one package under ./decision/...")
+	}
+
+	forbiddenPurity := []string{
+		"os",
+		"net",
+		"time",
+		"math/rand",
+		"crypto/rand",
+	}
+
+	for _, pkg := range pkgs {
+		for _, imp := range allImports(pkg) {
+			if isStdlib(imp) || isWithinPrefix(imp, modulePath+"/engine") || isWithinPrefix(imp, modulePath+"/decision") {
+				continue
+			}
+			if isWithinPrefix(imp, modulePath) {
+				t.Errorf("Layer 2 boundary violation: %s imports forbidden internal package %q (only %s/engine/* and %s/decision/* are permitted)", pkg.ImportPath, imp, modulePath, modulePath)
+			} else {
+				t.Errorf("Decision dependency violation: %s imports unapproved third-party package %q", pkg.ImportPath, imp)
+			}
+		}
+
+		for _, imp := range pkg.Imports {
+			for _, forbidden := range forbiddenPurity {
+				if isWithinPrefix(imp, forbidden) {
+					t.Errorf("Decision purity violation: %s imports forbidden I/O/clock/randomness package %q in production code", pkg.ImportPath, imp)
+				}
+			}
+		}
+	}
+}

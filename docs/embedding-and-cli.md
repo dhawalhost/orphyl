@@ -10,6 +10,7 @@ Import the core and platform packages:
 - `github.com/dhawalhost/orphyl/engine` — pure registry, store, graph, overlay, resolver, provenance, diff, and error types.
 - `github.com/dhawalhost/orphyl/pack` — optional filesystem pack loader (`LoadDir`, `LoadOverlayFile`, `ValidatePack`).
 - `github.com/dhawalhost/orphyl/migrate` — optional explicit Kind-version migration runner (`ValidateMigration`, `Run`, `LoadFile`, `WriteResult`).
+- `github.com/dhawalhost/orphyl/decision` — pure Layer 2 Decision Engine (`RegisterDefaultKinds`, `DecisionTableKind`, `Validate`, `Evaluate`, `EvaluateNode`).
 - `github.com/dhawalhost/orphyl/studio` — optional HTTP API and embedded React + TypeScript + Tailwind Web UI (`NewServer`, `NewServerFromPack`, `Handler()`).
 
 > If your host app loads Kinds, Definitions, or Overlays from a database or embedded assets instead of disk, construct `engine.NewKindRegistry()` and `engine.NewDefinitionStore(reg)` directly and skip `pack.LoadDir`.
@@ -232,4 +233,25 @@ go run ./cmd/orphyl studio --pack ./packs/traffic_routing
 
 # Optional: persist newly created definitions, overlays, and migrations to disk
 go run ./cmd/orphyl studio --pack ./packs/service_policy --addr 127.0.0.1:8080 --write
+```
+
+---
+
+### `evaluate`
+Resolves a `decision_table` Definition (including referenced parameter snapshots and optional explicit tenant/env `--overlay` files) and evaluates it deterministically against `--input` JSON (or stdin `-`)—returning the matched output plus parameter `Provenance` and leaf condition traces. Pass `--validate-only` to verify table structure and `param` pointers statically without runtime input.
+
+```bash
+# Base parameter thresholds (falls back to manual_review)
+printf '{"amount":2500,"risk_score":40,"region":"us","verified":true}' | go run ./cmd/orphyl evaluate \
+  --pack ./packs/decisions \
+  --root decision_table/request_triage@1.0.0 \
+  --input -
+
+# Enterprise tenant overlay (approves with overlay parameter provenance)
+printf '{"amount":2500,"risk_score":40,"region":"us","verified":true}' | go run ./cmd/orphyl evaluate \
+  --pack ./packs/decisions \
+  --root decision_table/request_triage@1.0.0 \
+  --tenant enterprise \
+  --overlay ./packs/decisions/overlays/enterprise_limits.json \
+  --input -
 ```

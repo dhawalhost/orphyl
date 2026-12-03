@@ -137,3 +137,12 @@ type MigrationRunResponse struct {
 	Applied      bool     `json:"applied"`
 	WrittenFiles []string `json:"writtenFiles,omitempty"`
 }
+
+// DecisionEvaluateRequest evaluates a decision table inside ResolvedGraph against runtime JSON Input.
+type DecisionEvaluateRequest struct {
+	Root           string           `json:"root"`
+	Scope          engine.Scope     `json:"scope"`
+	OverlayKeys    []string         `json:"overlayKeys,omitempty"`
+	InlineOverlays []engine.Overlay `json:"inlineOverlays,omitempty"`
+	Input          json.RawMessage  `json:"input"`
+}

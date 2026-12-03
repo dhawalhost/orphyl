@@ -1,0 +1,64 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "decision_table",
+  "metadata": {
+    "id": "request_triage",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "parameters": {
+      "kind": "threshold_profile",
+      "id": "standard_limits",
+      "version": "1.0.0"
+    },
+    "hitPolicy": "first",
+    "rules": [
+      {
+        "id": "block_disallowed_region",
+        "description": "Reject requests outside allowed regions",
+        "when": {
+          "field": "/region",
+          "op": "not_in",
+          "param": "/allowed_regions"
+        },
+        "output": {
+          "action": "reject",
+          "reason": "unsupported_region"
+        }
+      },
+      {
+        "id": "high_risk_reject",
+        "description": "Reject requests exceeding maximum risk score",
+        "when": {
+          "field": "/risk_score",
+          "op": "gt",
+          "param": "/max_risk_score"
+        },
+        "output": {
+          "action": "reject",
+          "reason": "risk_above_limit"
+        }
+      },
+      {
+        "id": "auto_approve",
+        "description": "Auto-approve verified requests within tenant limits",
+        "when": {
+          "all": [
+            { "field": "/verified", "op": "eq", "value": true },
+            { "field": "/amount", "op": "lte", "param": "/max_auto_approve_amount" },
+            { "field": "/risk_score", "op": "lte", "param": "/max_risk_score" }
+          ]
+        },
+        "output": {
+          "action": "approve",
+          "queue": "instant"
+        }
+      }
+    ],
+    "defaultOutput": {
+      "action": "manual_review",
+      "queue": "ops_review"
+    }
+  }
+}

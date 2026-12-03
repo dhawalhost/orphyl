@@ -260,3 +260,33 @@ export interface MigrationRunResponse {
   applied: boolean;
   writtenFiles?: string[];
 }
+
+export interface ConditionTrace {
+  field: string;
+  op: string;
+  missing?: boolean;
+  actual?: unknown;
+  expected?: unknown;
+  paramPath?: string;
+  paramSource?: Provenance;
+  passed: boolean;
+}
+
+export interface RuleTrace {
+  ruleId: string;
+  priority?: number;
+  matched: boolean;
+  conditions: ConditionTrace[];
+}
+
+export interface DecisionEvaluateResponse {
+  decisionRef: Reference;
+  hitPolicy: string;
+  matched: boolean;
+  usedDefault?: boolean;
+  matchedRuleIds: string[];
+  output?: Record<string, unknown>;
+  outputs?: Array<Record<string, unknown>>;
+  parameterProvenance?: Record<string, Provenance>;
+  trace: RuleTrace[];
+}
