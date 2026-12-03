@@ -115,11 +115,12 @@ All Orphyl artifacts share `apiVersion: "config/v1"` (`engine.APIVersionV1`).
 ## 4. Override Policy & Overlay Semantics
 
 ### 4.1 Resolution Constraints (v0)
-- `Resolver.Resolve(root, scope, overlays)` accepts `0` or `1` explicit overlay. Passing `>1` fails with `OVERLAY_STACKING_NOT_SUPPORTED`.
+- `Resolver.Resolve(root, scope, overlays)` accepts `0` or more explicit overlays, with **at most 1 overlay per target definition** in the resolved graph. Supplying multiple overlays targeting the same definition fails with `OVERLAY_STACKING_NOT_SUPPORTED`.
 - No implicit overlay discovery is performed.
-- If 1 overlay is provided:
+- For each overlay provided:
   - `ov.Spec.Target` must match a node in the resolved graph rooted at `root` (`OVERLAY_TARGET_MISMATCH`).
   - Non-empty `ov.Spec.Scope.Tenant` must equal `scope.Tenant`, and non-empty `ov.Spec.Scope.Environment` must equal `scope.Environment` (`OVERLAY_SCOPE_MISMATCH`).
+- Order of `overlays` in the slice has no effect on output; evaluation runs in deterministic sorted node key order.
 
 ### 4.2 `OverrideRule` Operations & Registration Rules
 Every `OverrideRule` in `Kind.Spec.Overrides` specifies a non-empty RFC 6901 `path` inside `spec` (no root `""`, no `"*"` array wildcards) and one `operation`:
@@ -187,7 +188,18 @@ Registration rules (`KindRegistry.Register`):
 
 ---
 
-## 7. Error Code Reference
+## 7. Deterministic Structural & Provenance Diff (`engine/diff.go`)
+
+- `DiffDefinitions(before, after Definition)` and `DiffResolvedDefinitions(before, after ResolvedDefinition)` compare specs at the same RFC 6901 leaf granularity as `BuildProvenance` (non-empty objects recurse in sorted union-of-keys order; scalars, arrays, and empty objects `{}` are compared as leaves).
+- `DiffGraphs(before, after ResolvedGraph) (GraphDiff, error)` compares two resolved graphs deterministically across sorted node keys:
+  - Emits node operations `added`, `removed`, or `modified` (including `BeforeKindVersion` / `AfterKindVersion` and `FieldChanges`).
+  - Each `FieldDiff` records `Path`, `Op` (`added`, `removed`, `modified`), optional pointer values `Before` / `After` (preserving `false`, `0`, `""`, and `null` in JSON), and `BeforeSource` / `AfterSource` provenance pointers.
+  - Numeric equality uses `DeepEqualJSON` (`1` equals `1.0`).
+  - When graphs are identical, `Changed` is `false` and `Nodes` is `[]` (non-nil empty slice).
+
+---
+
+## 8. Error Code Reference
 
 All 29 structured error codes defined in [engine/errors.go](../engine/errors.go):
 

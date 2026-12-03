@@ -44,13 +44,14 @@ flowchart TB
 | `engine/graph.go`        | `BuildGraph` DFS traversal from `root`, 3-color cycle detection (`GRAPH_CYCLE_DETECTED`) reporting full cycle path, and deterministic topological `Dependencies` slice                                                                           |
 | `engine/overlay.go`      | `ValidateOverlayEnvelope` and pure atomic `ApplyOverlay` enforcing scope/target checks, declared override rules, `min`/`max` bounds, v0 restrictions, and post-overlay schema validation                                                         |
 | `engine/provenance.go`   | `BuildProvenance` walking effective spec in sorted key order to emit RFC 6901 leaf provenance (`base` vs. `overlay`, keeping `base` for no-op overrides)                                                                                         |
-| `engine/constraint.go`   | Declarative local (`sum-equals`, `unique-by`) and cross-definition (`ref-member-of`) constraint evaluation via exact `big.Rat` arithmetic                                                                                                        |
-| `engine/resolver.go`     | `Resolver.Resolve(root, scope, overlays)` orchestrating graph build, single-overlay guard, atomic overlay apply, post-overlay reference & constraint re-validation, and provenance assembly                                                      |
-| `pack/loader.go`         | `LoadDir`, `LoadOverlayFile`, and `ValidatePack` for loading `kinds/`, `definitions/`, and optional `overlays/` from disk with strict single-JSON-value and `DisallowUnknownFields()` decoding                                                   |
-| `cmd/orphyl/main.go`     | `orphyl` CLI (`validate`, `graph`, `resolve`) outputting deterministic JSON and structured `*engine.Error` JSON on `stderr`                                                                                                                      |
-| `packs/media/`           | First proof pack (`datadef`, `view`, `status_mapping`, Acme tenant overlay)                                                                                                                                                                      |
-| `packs/service_policy/`  | Second unrelated pack (`retry_policy`, `service_endpoint`, Enterprise retry overlay) proving zero domain code in `engine/`                                                                                                                       |
-| `packs/traffic_routing/` | Generic weighted routing pack (`backend_pool`, `traffic_policy`, Beta canary overlay) exercising `unique-by`, `ref-member-of`, and `sum-equals` constraints                                                                                      |
+| `engine/constraint.go` | Declarative local (`sum-equals`, `unique-by`) and cross-definition (`ref-member-of`) constraint evaluation via exact `big.Rat` arithmetic |
+| `engine/diff.go` | Deterministic structural and provenance diff (`DiffDefinitions`, `DiffResolvedDefinitions`, `DiffGraphs`) across definitions and resolved graphs |
+| `engine/resolver.go` | `Resolver.Resolve(root, scope, overlays)` orchestrating graph build, per-target overlay uniqueness, atomic overlay apply, post-overlay reference & constraint re-validation, and provenance assembly |
+| `pack/loader.go` | `LoadDir`, `LoadOverlayFile`, and `ValidatePack` for loading `kinds/`, `definitions/`, and optional `overlays/` from disk with strict single-JSON-value and `DisallowUnknownFields()` decoding |
+| `cmd/orphyl/main.go` | `orphyl` CLI (`validate`, `graph`, `resolve`, `diff`) outputting deterministic JSON and structured `*engine.Error` JSON on `stderr` |
+| `packs/media/` | First proof pack (`datadef`, `view`, `status_mapping`, Acme tenant overlay) |
+| `packs/service_policy/` | Second unrelated pack (`retry_policy`, `service_endpoint`, Enterprise retry overlay) proving zero domain code in `engine/` |
+| `packs/traffic_routing/` | Generic weighted routing pack (`backend_pool`, `traffic_policy`, `rate_limit`, `gateway_route`, Beta overlays) exercising `unique-by`, `ref-member-of`, `sum-equals`, multi-target overlays, and `diff` |
 | `fixtures/`              | Valid and invalid standalone JSON fixtures for loader/engine tests                                                                                                                                                                               |
 | `tests/integration/`     | End-to-end tests (`media_pack_test.go`, `generality_test.go`)                                                                                                                                                                                    |
 
@@ -63,7 +64,7 @@ flowchart LR
     Register["1. KindRegistry.Register<br/>Envelope check, Draft 2020-12 compile,<br/>external $ref blocked, rule checks"]
     Store["2. DefinitionStore.Put<br/>Require kindVersion, schema validate,<br/>canonicalize spec + SHA-256 hash"]
     Graph["3. BuildGraph<br/>DFS from root, typed ref lookup,<br/>cycle check, topological deps"]
-    Resolve["4. Resolver.Resolve<br/>Enforce <=1 overlay, ApplyOverlay,<br/>re-validate schema & refs, BuildProvenance"]
+    Resolve["4. Resolver.Resolve<br/>Enforce <=1 overlay per target,<br/>ApplyOverlay, re-validate & BuildProvenance"]
 
     Register --> Store --> Graph --> Resolve
 ```
@@ -72,12 +73,11 @@ flowchart LR
 2. **Immutable Snapshot Storage (`DefinitionStore.Put`):** Rejects duplicate `<kind>/<id>@<version>` writes (`DEF_ALREADY_EXISTS`), requires explicit `metadata.kindVersion` (`DEF_MISSING_KIND_VERSION`), validates `spec` against the pinned Kind's compiled schema, canonicalizes `spec`, and records a deterministic SHA-256 `ContentHash`.
 3. **Graph Construction (`BuildGraph`):** Traverses from `root` via DFS using `ValidateReferences`. Rejects any cycle with the exact cycle path (`GRAPH_CYCLE_DETECTED`) and emits `Dependencies` in post-order (dependencies before dependents; `root` excluded).
 4. **Deterministic Resolution (`Resolver.Resolve`):**
-   - Rejects `len(overlays) > 1` (`OVERLAY_STACKING_NOT_SUPPORTED`).
    - Builds and validates the dependency graph via `BuildGraph`.
-   - Validates any overlay envelope and ensures `ov.Spec.Target` is a node in the resolved graph (`OVERLAY_TARGET_MISMATCH`).
+   - Validates each overlay envelope, ensures `ov.Spec.Target` is a node in the resolved graph (`OVERLAY_TARGET_MISMATCH`), and enforces at most 1 overlay per target definition (`OVERLAY_STACKING_NOT_SUPPORTED`).
    - Iterates graph nodes in sorted canonical key order (`kind/id@version`).
-   - On the target node (if any), runs `ApplyOverlay` on a freshly decoded spec tree, re-validates against the pinned Kind schema, and re-validates typed references via `validateReferencesForSpec`.
-   - Computes leaf-level RFC 6901 provenance via `BuildProvenance` and returns `ResolvedGraph`.
+   - On each overlaid node, runs `ApplyOverlay` on a freshly decoded spec tree, re-validates against the pinned Kind schema + local constraints, and re-validates typed references via `validateReferencesForSpec`.
+   - Computes leaf-level RFC 6901 provenance via `BuildProvenance`, re-validates cross-definition `ref-member-of` constraints across effective post-overlay specs, and returns `ResolvedGraph`.
 
 ---
 
@@ -98,7 +98,7 @@ Where the current repository differs from the illustrative design in [docs/hando
 1. **Public Flat Package Layout (`engine/`, `pack/`) vs. `internal/...`:** `docs/handoff.md` §12.2 sketched `internal/{kind,schema,definition,reference,graph,overlay,resolve,provenance,diff,errors}`. The repository uses public `engine/` and `pack/` packages so external Go host applications can import `github.com/dhawalhost/orphyl` directly without `internal/` visibility blocks.
 2. **Required `metadata.kindVersion`:** Every `Definition` must explicitly pin `metadata.kindVersion` (`DEF_MISSING_KIND_VERSION` if omitted). This guarantees adding newer Kind versions later never breaks or silently re-validates older immutable snapshots.
 3. **Canonical Provenance Location:** Effective provenance is stored once per node inside `ResolvedGraph.Definitions[key].Provenance` rather than duplicated at the top level of `ResolvedGraph`.
-4. **`diff` Module Deferred:** Mentioned in `docs/handoff.md` §10/§12.2, not yet implemented in `engine/`.
+4. **Deterministic `diff` Added:** `engine/diff.go` implements structural and provenance diffing (`DiffDefinitions`, `DiffResolvedDefinitions`, `DiffGraphs`) matching `docs/handoff.md` §10/§12.2.
 
 ---
 

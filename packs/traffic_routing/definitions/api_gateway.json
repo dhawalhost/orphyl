@@ -1,0 +1,22 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "gateway_route",
+  "metadata": {
+    "id": "api_gateway",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "path_prefix": "/v1",
+    "traffic": {
+      "kind": "traffic_policy",
+      "id": "canary_rollout",
+      "version": "1.0.0"
+    },
+    "rate_limit": {
+      "kind": "rate_limit",
+      "id": "default_limit",
+      "version": "1.0.0"
+    }
+  }
+}

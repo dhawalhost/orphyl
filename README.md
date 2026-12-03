@@ -11,8 +11,9 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Pack-driven Kind registration** (`KindRegistry`): JSON Schema (Draft 2020-12) compilation, external `$ref` blocking, reference rules, override policies, and multi-version Kind coexistence.
 - **Immutable Definition snapshots** (`DefinitionStore`): Exact `kind/id@version` identity, canonical SHA-256 content hash, and required explicit Kind schema version pinning (`metadata.kindVersion`).
 - **Typed References & Dependency Graph** (`BuildGraph`): Exact version reference validation, cycle detection with cycle path reporting, and deterministic topological dependency order.
-- **Constrained Single-Overlay Composition** (`Resolver`): Single explicit tenant/environment overlay, declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`) with `min`/`max` bounds, atomic failure, and final schema + reference validation.
-- **Effective Provenance** (`BuildProvenance`): Canonical per-definition RFC 6901 JSON Pointer provenance inside `ResolvedDefinition.Provenance`, attributing every leaf path to either `base` or `overlay`.
+- **Constrained Per-Target Overlay Composition** (`Resolver`): Explicit tenant/environment overlays (at most 1 overlay per target definition; zero stacking), declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`) with `min`/`max` bounds, atomic failure, and final schema + reference + constraint validation.
+- **Declarative Semantic Constraints** (`Kind.Spec.Constraints`): Domain-agnostic `sum-equals` (exact `big.Rat`), `unique-by`, and cross-definition `ref-member-of` rules.
+- **Effective Provenance & Deterministic `diff`** (`BuildProvenance`, `DiffGraphs`): Canonical per-definition RFC 6901 JSON Pointer provenance inside `ResolvedDefinition.Provenance`, plus deterministic structural and provenance diffing across versions or tenant overlays.
 
 ## Provisional v0 Design Decisions
 
@@ -21,7 +22,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 3. **No-op Override Provenance:** If an overlay sets a path to the exact same value as the base snapshot, effective provenance retains `source: "base"`.
 4. **Cycle Policy:** All cycles in the definition graph are rejected (`GRAPH_CYCLE_DETECTED`).
 5. **External `$ref` Blocking:** Kind schemas must be self-contained; external network/filesystem `$ref` resolution is blocked (`SCHEMA_EXTERNAL_REF_BLOCKED`).
-6. **Single Explicit Overlay:** Stacking (`>1` overlay), array patching, deletion (`null`), and `latest` versions are explicitly rejected in v0.
+6. **Per-Target Explicit Overlay:** At most 1 overlay per target definition in a resolved graph; stacking multiple overlays on the same target, array patching, deletion (`null`), and `latest` versions are explicitly rejected in v0.
 
 ## CLI Quickstart (`orphyl`)
 
@@ -46,6 +47,21 @@ go run ./cmd/orphyl resolve \
   --root service_endpoint/billing_api@1.0.0 \
   --tenant enterprise \
   --overlay ./packs/service_policy/overlays/enterprise_retry.json
+
+# Validate, resolve multi-target overlays, and diff (traffic_routing pack)
+go run ./cmd/orphyl validate --pack ./packs/traffic_routing
+go run ./cmd/orphyl resolve \
+  --pack ./packs/traffic_routing \
+  --root gateway_route/api_gateway@1.0.0 \
+  --tenant beta \
+  --overlay ./packs/traffic_routing/overlays/beta_canary.json \
+  --overlay ./packs/traffic_routing/overlays/beta_rate_limit.json
+go run ./cmd/orphyl diff \
+  --pack ./packs/traffic_routing \
+  --root gateway_route/api_gateway@1.0.0 \
+  --tenant beta \
+  --overlay ./packs/traffic_routing/overlays/beta_canary.json \
+  --overlay ./packs/traffic_routing/overlays/beta_rate_limit.json
 ```
 
 ## Examples

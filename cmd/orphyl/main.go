@@ -7,10 +7,22 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/pack"
 )
+
+type multiFlag []string
+
+func (m *multiFlag) String() string {
+	return strings.Join(*m, ",")
+}
+
+func (m *multiFlag) Set(val string) error {
+	*m = append(*m, val)
+	return nil
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -29,6 +41,8 @@ func main() {
 		err = runGraph(args)
 	case "resolve":
 		err = runResolve(args)
+	case "diff":
+		err = runDiff(args)
 	case "-h", "--help", "help":
 		printUsage()
 		return
@@ -49,7 +63,8 @@ func printUsage() {
 Commands:
   validate  --pack <dir>
   graph     --pack <dir> --root <kind>/<id>@<version>
-  resolve   --pack <dir> --root <kind>/<id>@<version> [--tenant <t>] [--env <e>] [--overlay <file>]`)
+  resolve   --pack <dir> --root <kind>/<id>@<version> [--tenant <t>] [--env <e>] [--overlay <file>]...
+  diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--tenant <t>] [--env <e>] [--overlay <file>]...`)
 }
 
 func runValidate(args []string) error {
@@ -145,7 +160,8 @@ func runResolve(args []string) error {
 	rootStr := fs.String("root", "", "root reference (<kind>/<id>@<version>)")
 	tenant := fs.String("tenant", "", "tenant scope")
 	env := fs.String("env", "", "environment scope")
-	overlayPath := fs.String("overlay", "", "optional explicit overlay JSON file")
+	var overlayPaths multiFlag
+	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file (repeatable, max 1 per target definition)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -162,13 +178,9 @@ func runResolve(args []string) error {
 		return err
 	}
 
-	var overlays []engine.Overlay
-	if *overlayPath != "" {
-		ov, err := pack.LoadOverlayFile(*overlayPath)
-		if err != nil {
-			return err
-		}
-		overlays = append(overlays, ov)
+	overlays, err := loadOverlays(overlayPaths)
+	if err != nil {
+		return err
 	}
 
 	resolver := engine.NewResolver(lp.Registry, lp.Store)
@@ -177,6 +189,76 @@ func runResolve(args []string) error {
 		return err
 	}
 	return writeJSON(resolved)
+}
+
+func runDiff(args []string) error {
+	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	packDir := fs.String("pack", "", "path to pack directory")
+	beforeRootStr := fs.String("root", "", "before root reference (<kind>/<id>@<version>)")
+	afterRootStr := fs.String("after-root", "", "optional after root reference (defaults to --root)")
+	tenant := fs.String("tenant", "", "tenant scope for after graph")
+	env := fs.String("env", "", "environment scope for after graph")
+	var overlayPaths multiFlag
+	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file for after graph (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *packDir == "" || *beforeRootStr == "" {
+		return fmt.Errorf("--pack and --root are required")
+	}
+
+	beforeRoot, err := engine.ParseReference(*beforeRootStr)
+	if err != nil {
+		return err
+	}
+	afterRoot := beforeRoot
+	if *afterRootStr != "" {
+		afterRoot, err = engine.ParseReference(*afterRootStr)
+		if err != nil {
+			return err
+		}
+	}
+
+	lp, err := pack.LoadDir(*packDir)
+	if err != nil {
+		return err
+	}
+	overlays, err := loadOverlays(overlayPaths)
+	if err != nil {
+		return err
+	}
+
+	resolver := engine.NewResolver(lp.Registry, lp.Store)
+	beforeGraph, err := resolver.Resolve(beforeRoot, engine.Scope{}, nil)
+	if err != nil {
+		return err
+	}
+	afterGraph, err := resolver.Resolve(afterRoot, engine.Scope{Tenant: *tenant, Environment: *env}, overlays)
+	if err != nil {
+		return err
+	}
+
+	diff, err := engine.DiffGraphs(beforeGraph, afterGraph)
+	if err != nil {
+		return err
+	}
+	return writeJSON(diff)
+}
+
+func loadOverlays(paths []string) ([]engine.Overlay, error) {
+	if len(paths) == 0 {
+		return nil, nil
+	}
+	overlays := make([]engine.Overlay, 0, len(paths))
+	for _, p := range paths {
+		ov, err := pack.LoadOverlayFile(p)
+		if err != nil {
+			return nil, err
+		}
+		overlays = append(overlays, ov)
+	}
+	return overlays, nil
 }
 
 func writeJSON(v any) error {

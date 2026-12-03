@@ -31,7 +31,7 @@ Do not violate these unless explicitly approved by the project owner:
 - No arbitrary JSON merge; only declared override operations (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`).
 - No array overlay targets initially.
 - No deletion (`null`) semantics initially.
-- No overlay stacking (`>1` overlay) or implicit overlay discovery.
+- No overlay stacking (`>1` overlay targeting the same definition) or implicit overlay discovery.
 - Exact versions everywhere (`latest` is disallowed); every `Definition` must pin `metadata.kindVersion`.
 - Immutable snapshots: released versions cannot be overwritten.
 - Atomic overlay application: an invalid overlay must never produce a partial result.

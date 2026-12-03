@@ -1,0 +1,21 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "beta-rate-limit",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "rate_limit",
+      "id": "default_limit",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "tenant": "beta"
+    },
+    "changes": {
+      "requests_per_sec": 500
+    }
+  }
+}

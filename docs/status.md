@@ -54,6 +54,12 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Wired local constraints into `DefinitionStore.Put` and `ApplyOverlay`, and cross-definition `ref-member-of` constraints into `BuildGraph` and post-overlay `Resolver.Resolve`.
 - Added generic showcase pack [packs/traffic_routing](../packs/traffic_routing) (`backend_pool`, `traffic_policy`, `beta` canary overlay) and end-to-end integration tests.
 
+### 6. P4 — Multi-Target Overlays & Deterministic `diff`
+- Relaxed `Resolver.Resolve` strictly from max 1 overlay per call to **at most 1 overlay per target definition** in the resolved graph (same-target stacking remains rejected with `OVERLAY_STACKING_NOT_SUPPORTED`).
+- Implemented deterministic structural and provenance diffing (`DiffDefinitions`, `DiffResolvedDefinitions`, `DiffGraphs`) in `engine/diff.go`.
+- Added `orphyl diff` subcommand and repeatable `--overlay` flags in `cmd/orphyl/main.go`.
+- Expanded [packs/traffic_routing](../packs/traffic_routing) with `rate_limit` and `gateway_route` to verify multi-target overlays and `DiffGraphs` end-to-end.
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)
@@ -63,7 +69,7 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 3. **No-op Override Provenance:** An overlay setting a path to the exact same value as the base snapshot retains `source: "base"`.
 4. **Cycle Policy:** All cycles in the definition graph are rejected (`GRAPH_CYCLE_DETECTED`).
 5. **External `$ref` Blocking:** Kind schemas must be self-contained (`SCHEMA_EXTERNAL_REF_BLOCKED`).
-6. **Single Explicit Overlay:** Stacking (`>1` overlay), array patching, deletion (`null`), and `latest` refs are rejected in v0.
+6. **Per-Target Explicit Overlay:** At most 1 explicit overlay per target definition in a resolved graph; stacking multiple overlays onto the same definition, array patching, deletion (`null`), and `latest` refs are rejected in v0.
 7. **Public Flat Package Layout:** Core lives in public `engine/` and `pack/` packages (rather than `internal/`) so external host Go applications can embed `github.com/dhawalhost/orphyl` directly.
 8. **Two-Tier Architecture (Standalone Core + Modular Platform):** `engine/` stays domain-agnostic, pure, and embeddable with strict one-way dependencies (`engine/` never imports higher-level runtimes). Higher-level capabilities (Dynamic UI, Rules/Decisions, Expressions, Transforms, Templates, Workflows, Registry/Control Plane) are planned as optional modular layers built _on top of_ Core per [platform-architecture.md](platform-architecture.md), sequenced after Core hardening (semantic constraints, diff, lifecycle).
 9. **Domain-Neutral Showcase Policy:** Public docs, runnable examples, and new packs showcase generic, reusable use cases (e.g., service policies, routing/allocation weights, views/schemas) so any developer can adopt Core for their own domain complexity (original domain motivation remains preserved as historical context in [handoff.md](handoff.md)).
@@ -72,9 +78,9 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 
 ## Open Questions for Upcoming Milestones
 
-- **Per-target overlay limit:** Keep max 1 overlay per `Resolve` call, or allow multiple non-overlapping overlays as long as there is at most 1 overlay per target definition in a graph?
+- **Per-target overlay limit:** Settled for v0: allow multiple non-overlapping overlays in `Resolve` with **at most 1 overlay per target definition** (`OVERLAY_STACKING_NOT_SUPPORTED` if two overlays target the same definition).
 - **Cross-definition semantic constraints:** Solved for v0 via `Kind.Spec.Constraints` (`ref-member-of`, `sum-equals`, `unique-by`); monitor real packs for any additional declarative primitives needed later.
-- **Deterministic `diff` module:** What structural/provenance diff output is most useful for host apps and CLI workflows?
+- **Deterministic `diff` module:** Implemented in `engine/diff.go` (`DiffGraphs`, `DiffResolvedDefinitions`, `DiffDefinitions`) and exposed via `orphyl diff`.
 
 ---
 
@@ -86,7 +92,7 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 | **P1 — Composition**                        | Limited overlays, resolve, provenance                                                                | Done (v0) | Tenant-resolved graph with provenance                     |
 | **P2 — Semantic Constraints**               | Declarative cross-definition membership, numeric sum, and uniqueness (`Kind.Spec.Constraints`)       | Done (v0) | Constraints validated across base and overlaid graphs     |
 | **P3 — Generality proof**                   | Add unrelated kind/pack (`service_policy`)                                                           | Done (v0) | No core code changes                                      |
-| **P4 — Generic Complexity Stress Tests**    | Hierarchical templates, weighted routing/allocation configs, and deterministic `diff`                | Next      | Complex generic graphs resolve and diff deterministically |
+| **P4 — Multi-Target Composition & `diff`**    | Multi-target overlays (<=1 per target), complex generic graphs, and deterministic `diff`             | Done (v0) | Multi-target graphs resolve and diff deterministically     |
 | **P5 — Migration**                          | Explicit version upgrades                                                                            | Pending   | Old instances upgraded safely                             |
 | **P6 — Product validation**                 | Test with other developers/users                                                                     | Pending   | Evidence of adoption and differentiation                  |
 | **P7 — Expansion**                          | Modular platform capabilities built on Core                                                          | Pending   | UI, expressions, transforms, rules, workflows, registry   |
