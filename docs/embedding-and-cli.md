@@ -164,18 +164,11 @@ Example output:
 ---
 
 ### `resolve`
-Resolves `--root` and all transitive dependencies for optional `--tenant`, `--env`, and explicit `--overlay` JSON file.
+Resolves `--root` and all transitive dependencies for optional `--tenant`, `--env`, and one or more explicit `--overlay` JSON files (repeatable; at most 1 overlay per target definition).
 
 ```bash
 # Base resolution (no overlay)
-go run ./cmd/orphyl resolve --pack ./packs/media --root status_mapping/delivery_status@1.0.0
-
-# Tenant overlay resolution (media pack)
-go run ./cmd/orphyl resolve \
-  --pack ./packs/media \
-  --root status_mapping/delivery_status@1.0.0 \
-  --tenant acme \
-  --overlay ./packs/media/overlays/acme_delivery_status.json
+go run ./cmd/orphyl resolve --pack ./packs/service_policy --root service_endpoint/billing_api@1.0.0
 
 # Tenant overlay resolution on a transitive dependency (service_policy pack)
 go run ./cmd/orphyl resolve \
@@ -183,9 +176,31 @@ go run ./cmd/orphyl resolve \
   --root service_endpoint/billing_api@1.0.0 \
   --tenant enterprise \
   --overlay ./packs/service_policy/overlays/enterprise_retry.json
+
+# Multi-target overlay resolution across distinct nodes (traffic_routing pack)
+go run ./cmd/orphyl resolve \
+  --pack ./packs/traffic_routing \
+  --root gateway_route/api_gateway@1.0.0 \
+  --tenant beta \
+  --overlay ./packs/traffic_routing/overlays/beta_canary.json \
+  --overlay ./packs/traffic_routing/overlays/beta_rate_limit.json
 ```
 
 Output is a JSON-encoded `engine.ResolvedGraph`:
 - `root`: resolved root `Reference`.
 - `definitions`: map keyed by `"<kind>/<id>@<version>"`, where each entry contains `definition`, `kindVersion`, and `provenance` (RFC 6901 JSON Pointer map).
 - `dependencies`: topological slice of dependency `Reference` objects (empty/omitted if none).
+
+---
+
+### `diff`
+Compares a base resolved graph (`--root`) against an overlaid or updated resolved graph (`--after-root`, optional, defaults to `--root`) and outputs a deterministic `engine.GraphDiff` with field-level `before` / `after` values and provenance attribution.
+
+```bash
+go run ./cmd/orphyl diff \
+  --pack ./packs/traffic_routing \
+  --root gateway_route/api_gateway@1.0.0 \
+  --tenant beta \
+  --overlay ./packs/traffic_routing/overlays/beta_canary.json \
+  --overlay ./packs/traffic_routing/overlays/beta_rate_limit.json
+```

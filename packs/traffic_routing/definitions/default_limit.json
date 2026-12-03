@@ -1,0 +1,13 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "rate_limit",
+  "metadata": {
+    "id": "default_limit",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "requests_per_sec": 100,
+    "burst": 20
+  }
+}

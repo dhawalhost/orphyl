@@ -1,0 +1,28 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "rate_limit",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["requests_per_sec", "burst"],
+      "properties": {
+        "requests_per_sec": { "type": "integer", "minimum": 1 },
+        "burst": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "references": [],
+    "overrides": [
+      {
+        "path": "/requests_per_sec",
+        "operation": "replace-scalar",
+        "min": 10,
+        "max": 10000
+      }
+    ]
+  }
+}

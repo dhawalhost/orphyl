@@ -1,0 +1,51 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "gateway_route",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["path_prefix", "traffic", "rate_limit"],
+      "properties": {
+        "path_prefix": { "type": "string" },
+        "traffic": {
+          "type": "object",
+          "required": ["kind", "id", "version"],
+          "properties": {
+            "kind": { "const": "traffic_policy" },
+            "id": { "type": "string" },
+            "version": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "rate_limit": {
+          "type": "object",
+          "required": ["kind", "id", "version"],
+          "properties": {
+            "kind": { "const": "rate_limit" },
+            "id": { "type": "string" },
+            "version": { "type": "string" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "references": [
+      {
+        "path": "/traffic",
+        "target_kind": "traffic_policy",
+        "required": true
+      },
+      {
+        "path": "/rate_limit",
+        "target_kind": "rate_limit",
+        "required": true
+      }
+    ],
+    "overrides": []
+  }
+}
