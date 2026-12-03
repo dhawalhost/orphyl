@@ -15,6 +15,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Declarative Semantic Constraints** (`Kind.Spec.Constraints`): Domain-agnostic `sum-equals` (exact `big.Rat`), `unique-by`, and cross-definition `ref-member-of` rules.
 - **Effective Provenance & Deterministic `diff`** (`BuildProvenance`, `DiffGraphs`): Canonical per-definition RFC 6901 JSON Pointer provenance inside `ResolvedDefinition.Provenance`, plus deterministic structural and provenance diffing across versions or tenant overlays.
 - **Explicit Version Migration** (`migrate/` + `orphyl migrate`): Declarative Kind version upgrades (`rename-field`, `set-default`, `remove-field`, `map-value`) generating new immutable snapshots, overlay compatibility checks, and downstream dependent impact lists without mutating existing graphs.
+- **Orphyl Studio UI & API** (`studio/` + `orphyl studio`): Optional local React + TypeScript + Tailwind Control Plane UI (embedded in the Go binary) and HTTP API built on Core for schema-driven Definition authoring, bounded Overlay building, interactive DAG/provenance/diff exploration, and migration dry-runs.
 
 ## Provisional v0 Design Decisions
 
@@ -71,6 +72,9 @@ go run ./cmd/orphyl migrate \
   --target retry_policy/standard_retry@1.0.0 \
   --new-version 2.0.0 \
   --overlay ./packs/service_policy/overlays/enterprise_retry.json
+
+# Launch Orphyl Studio (local HTTP API + schema-driven Web UI at http://127.0.0.1:8080)
+go run ./cmd/orphyl studio --pack ./packs/traffic_routing
 ```
 
 ## Examples
@@ -85,13 +89,24 @@ go run ./examples/http-config-service --demo --pack ./packs/service_policy
 go run ./examples/service-policy-client
 ```
 
-## Running Tests
+## Running Tests & Building
+
+Run the full Go + Studio UI verification suite or individual targets via the root `Makefile`:
 
 ```bash
+# Full check: typecheck + build Studio UI, go vet, and go test -race
+make check
+
+# Build Studio UI + orphyl CLI binary (or `make build-go` without Node.js)
+make build
+
+# Run Go checks directly
+make test        # go test -race ./...
+make vet         # go vet ./...
 go test -v ./...
-go test -race ./...
-go vet ./...
 ```
+
+> **Studio Frontend Assets:** `studio/web/dist/` is checked in so Go users can run `go install`, `go run ./cmd/orphyl studio`, and `go test ./...` without Node.js. When editing `studio/ui/`, rebuild embedded assets with `make ui-build` (or `go generate ./studio`).
 
 ## Documentation
 

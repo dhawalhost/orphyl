@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: studio/ui/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Studio UI dependencies
+        run: npm --prefix studio/ui ci
+
+      - name: Typecheck and build Studio UI
+        run: npm --prefix studio/ui run build
+
+      - name: Vet Go packages
+        run: go vet ./...
+
+      - name: Run Go tests
+        run: go test -race ./...
+
+      - name: Build CLI binary
+        run: go build -o orphyl ./cmd/orphyl
+
+      - name: Validate bundled packs
+        run: |
+          ./orphyl validate --pack ./packs/media
+          ./orphyl validate --pack ./packs/service_policy
+          ./orphyl validate --pack ./packs/traffic_routing
