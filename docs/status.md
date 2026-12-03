@@ -66,6 +66,11 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added atomic `WriteResult` (`O_EXCL`, refuses partial writes on incompatible overlays) and wired `orphyl migrate` CLI subcommand.
 - Added `retry_policy@2.0.0` (`packs/service_policy/kinds/retry_policy_v2.json`) and `packs/service_policy/migrations/retry_policy_1_to_2.json` alongside unit (`migrate/migrate_test.go`) and integration (`tests/integration/migration_test.go`) suites.
 
+### 8. P6 — Product Validation Kit (In Progress)
+- Added reproducible Core performance benchmarks across 5-node, 50-node, and 200-node DAGs (`engine/benchmark_test.go`).
+- Added candid engineering alternatives comparison ([comparisons.md](comparisons.md)) covering Git + JSON Schema, CUE/Jsonnet/Dhall, Kustomize/Helm, LaunchDarkly/OpenFeature, and OPA (including when *not* to use Orphyl).
+- Added the Backend/Platform Engineer Developer Evaluation Kit ([product-validation.md](product-validation.md)) with a 5-minute walkthrough, 15-minute pack-building exercise, `handoff.md` §15 hypothesis scorecard, interview script, and evidence log template (awaiting external developer sessions before marking P6 `Done`).
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)
@@ -100,5 +105,5 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 | **P3 — Generality proof**                   | Add unrelated kind/pack (`service_policy`)                                                           | Done (v0) | No core code changes                                      |
 | **P4 — Multi-Target Composition & `diff`**    | Multi-target overlays (<=1 per target), complex generic graphs, and deterministic `diff`             | Done (v0) | Multi-target graphs resolve and diff deterministically     |
 | **P5 — Migration**                          | Explicit version upgrades (`migrate/` + `orphyl migrate`)                                            | Done (v0) | Old instances upgraded safely into immutable snapshots     |
-| **P6 — Product validation**                 | Test with other developers/users                                                                     | Pending   | Evidence of adoption and differentiation                  |
+| **P6 — Product validation**                 | Test with external backend/platform engineers ([evaluation kit](product-validation.md), [comparisons](comparisons.md)) | In Progress | 5+ external developer sessions logged with clear signal   |
 | **P7 — Expansion**                          | Modular platform capabilities built on Core                                                          | Pending   | UI, expressions, transforms, rules, workflows, registry   |

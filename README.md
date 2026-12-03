@@ -101,4 +101,6 @@ go vet ./...
 - [Pack Authoring Guide](docs/pack-authoring.md) — pack layout, authoring Kinds/Definitions/Overlays, and troubleshooting.
 - [Embedding & CLI Reference](docs/embedding-and-cli.md) — Go library integration guide and `orphyl` CLI commands.
 - [Project Status & Roadmap](docs/status.md) — completed milestones, provisional v0 decisions, and open design questions.
+- [Orphyl Core vs. Alternatives](docs/comparisons.md) — candid tradeoff comparison (Git+JSON Schema, CUE/Jsonnet, Kustomize, Feature Flags, OPA) and when *not* to use Orphyl.
+- [P6 Product Validation Kit](docs/product-validation.md) — 5-minute walkthrough, 15-minute build-your-own-pack task, benchmark numbers, §15 hypothesis scorecard, and interview script.
 - [Architecture & Development Handoff](docs/handoff.md) — original design export, product thesis, and domain examples.
