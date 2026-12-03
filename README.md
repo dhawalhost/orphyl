@@ -14,6 +14,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Constrained Per-Target Overlay Composition** (`Resolver`): Explicit tenant/environment overlays (at most 1 overlay per target definition; zero stacking), declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`) with `min`/`max` bounds, atomic failure, and final schema + reference + constraint validation.
 - **Declarative Semantic Constraints** (`Kind.Spec.Constraints`): Domain-agnostic `sum-equals` (exact `big.Rat`), `unique-by`, and cross-definition `ref-member-of` rules.
 - **Effective Provenance & Deterministic `diff`** (`BuildProvenance`, `DiffGraphs`): Canonical per-definition RFC 6901 JSON Pointer provenance inside `ResolvedDefinition.Provenance`, plus deterministic structural and provenance diffing across versions or tenant overlays.
+- **Explicit Version Migration** (`migrate/` + `orphyl migrate`): Declarative Kind version upgrades (`rename-field`, `set-default`, `remove-field`, `map-value`) generating new immutable snapshots, overlay compatibility checks, and downstream dependent impact lists without mutating existing graphs.
 
 ## Provisional v0 Design Decisions
 
@@ -62,6 +63,14 @@ go run ./cmd/orphyl diff \
   --tenant beta \
   --overlay ./packs/traffic_routing/overlays/beta_canary.json \
   --overlay ./packs/traffic_routing/overlays/beta_rate_limit.json
+
+# Dry-run declarative Kind v1->v2 migration with overlay retargeting & dependent impact
+go run ./cmd/orphyl migrate \
+  --pack ./packs/service_policy \
+  --migration ./packs/service_policy/migrations/retry_policy_1_to_2.json \
+  --target retry_policy/standard_retry@1.0.0 \
+  --new-version 2.0.0 \
+  --overlay ./packs/service_policy/overlays/enterprise_retry.json
 ```
 
 ## Examples

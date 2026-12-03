@@ -1,0 +1,32 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Migration",
+  "metadata": {
+    "id": "retry_policy-1-to-2",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "targetKind": "retry_policy",
+    "fromKindVersion": "1.0.0",
+    "toKindVersion": "2.0.0",
+    "steps": [
+      {
+        "op": "rename-field",
+        "from": "/backoff_ms",
+        "to": "/initial_backoff_ms"
+      },
+      {
+        "op": "set-default",
+        "path": "/jitter",
+        "value": true
+      },
+      {
+        "op": "map-value",
+        "path": "/strategy",
+        "mapping": {
+          "fixed": "constant"
+        }
+      }
+    ]
+  }
+}

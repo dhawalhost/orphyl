@@ -60,6 +60,12 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added `orphyl diff` subcommand and repeatable `--overlay` flags in `cmd/orphyl/main.go`.
 - Expanded [packs/traffic_routing](../packs/traffic_routing) with `rate_limit` and `gateway_route` to verify multi-target overlays and `DiffGraphs` end-to-end.
 
+### 7. P5 — Explicit Version Migration (`migrate/` + `orphyl migrate`)
+- Added top-level `migrate/` package (`github.com/dhawalhost/orphyl/migrate`) sitting cleanly above `engine/` (one-way dependency; zero edits to `engine/`).
+- Defined declarative `Migration` envelope and pure deterministic step engine (`rename-field`, `set-default`, `remove-field`, `map-value`), producing new immutable `Definition` snapshots validated against the target Kind schema, typed references, and P2 constraints (`sum-equals`, `unique-by`, `ref-member-of`), plus field-level diffs (`DiffDefinitions`), overlay retargeting/compatibility reports, and downstream dependent scans.
+- Added atomic `WriteResult` (`O_EXCL`, refuses partial writes on incompatible overlays) and wired `orphyl migrate` CLI subcommand.
+- Added `retry_policy@2.0.0` (`packs/service_policy/kinds/retry_policy_v2.json`) and `packs/service_policy/migrations/retry_policy_1_to_2.json` alongside unit (`migrate/migrate_test.go`) and integration (`tests/integration/migration_test.go`) suites.
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)
@@ -93,6 +99,6 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 | **P2 — Semantic Constraints**               | Declarative cross-definition membership, numeric sum, and uniqueness (`Kind.Spec.Constraints`)       | Done (v0) | Constraints validated across base and overlaid graphs     |
 | **P3 — Generality proof**                   | Add unrelated kind/pack (`service_policy`)                                                           | Done (v0) | No core code changes                                      |
 | **P4 — Multi-Target Composition & `diff`**    | Multi-target overlays (<=1 per target), complex generic graphs, and deterministic `diff`             | Done (v0) | Multi-target graphs resolve and diff deterministically     |
-| **P5 — Migration**                          | Explicit version upgrades                                                                            | Pending   | Old instances upgraded safely                             |
+| **P5 — Migration**                          | Explicit version upgrades (`migrate/` + `orphyl migrate`)                                            | Done (v0) | Old instances upgraded safely into immutable snapshots     |
 | **P6 — Product validation**                 | Test with other developers/users                                                                     | Pending   | Evidence of adoption and differentiation                  |
 | **P7 — Expansion**                          | Modular platform capabilities built on Core                                                          | Pending   | UI, expressions, transforms, rules, workflows, registry   |

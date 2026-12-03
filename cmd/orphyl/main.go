@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/pack"
 )
 
@@ -43,6 +44,8 @@ func main() {
 		err = runResolve(args)
 	case "diff":
 		err = runDiff(args)
+	case "migrate":
+		err = runMigrate(args)
 	case "-h", "--help", "help":
 		printUsage()
 		return
@@ -64,7 +67,8 @@ Commands:
   validate  --pack <dir>
   graph     --pack <dir> --root <kind>/<id>@<version>
   resolve   --pack <dir> --root <kind>/<id>@<version> [--tenant <t>] [--env <e>] [--overlay <file>]...
-  diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--tenant <t>] [--env <e>] [--overlay <file>]...`)
+  diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--tenant <t>] [--env <e>] [--overlay <file>]...
+  migrate   --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]`)
 }
 
 func runValidate(args []string) error {
@@ -244,6 +248,67 @@ func runDiff(args []string) error {
 		return err
 	}
 	return writeJSON(diff)
+}
+
+func runMigrate(args []string) error {
+	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	packDir := fs.String("pack", "", "path to pack directory")
+	migrationPath := fs.String("migration", "", "path to migration JSON file")
+	targetStr := fs.String("target", "", "source definition reference (<kind>/<id>@<version>)")
+	newVersion := fs.String("new-version", "", "target version for migrated definition")
+	overlayVersion := fs.String("overlay-version", "", "optional version for migrated overlays (defaults to --new-version)")
+	outDir := fs.String("out-dir", "", "optional directory to write new definition and overlay JSON files")
+	var overlayPaths multiFlag
+	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file targeting --target (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *packDir == "" || *migrationPath == "" || *targetStr == "" || *newVersion == "" {
+		return fmt.Errorf("--pack, --migration, --target, and --new-version are required")
+	}
+
+	target, err := engine.ParseReference(*targetStr)
+	if err != nil {
+		return err
+	}
+	lp, err := pack.LoadDir(*packDir)
+	if err != nil {
+		return err
+	}
+	m, err := migrate.LoadFile(*migrationPath)
+	if err != nil {
+		return err
+	}
+	overlays, err := loadOverlays(overlayPaths)
+	if err != nil {
+		return err
+	}
+
+	res, err := migrate.Run(lp.Store, lp.Registry, m, migrate.Options{
+		Target:            target,
+		NewVersion:        *newVersion,
+		NewOverlayVersion: *overlayVersion,
+		Overlays:          overlays,
+	})
+	if err != nil {
+		return err
+	}
+
+	if *outDir != "" {
+		written, err := migrate.WriteResult(*outDir, res)
+		if err != nil {
+			return err
+		}
+		return writeJSON(struct {
+			migrate.Result
+			WrittenFiles []string `json:"writtenFiles"`
+		}{
+			Result:       res,
+			WrittenFiles: written,
+		})
+	}
+	return writeJSON(res)
 }
 
 func loadOverlays(paths []string) ([]engine.Overlay, error) {

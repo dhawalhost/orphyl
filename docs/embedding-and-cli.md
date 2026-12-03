@@ -7,8 +7,9 @@ Orphyl is designed first as an embeddable Go library (`engine/` and `pack/`) wit
 ## 1. Embedding Orphyl in a Go Host Application
 
 Import the core packages:
-- `github.com/dhawalhost/orphyl/engine` — pure registry, store, graph, overlay, resolver, provenance, and error types.
+- `github.com/dhawalhost/orphyl/engine` — pure registry, store, graph, overlay, resolver, provenance, diff, and error types.
 - `github.com/dhawalhost/orphyl/pack` — optional filesystem pack loader (`LoadDir`, `LoadOverlayFile`, `ValidatePack`).
+- `github.com/dhawalhost/orphyl/migrate` — optional explicit Kind-version migration runner (`ValidateMigration`, `Run`, `LoadFile`, `WriteResult`).
 
 > If your host app loads Kinds, Definitions, or Overlays from a database or embedded assets instead of disk, construct `engine.NewKindRegistry()` and `engine.NewDefinitionStore(reg)` directly and skip `pack.LoadDir`.
 
@@ -203,4 +204,18 @@ go run ./cmd/orphyl diff \
   --tenant beta \
   --overlay ./packs/traffic_routing/overlays/beta_canary.json \
   --overlay ./packs/traffic_routing/overlays/beta_rate_limit.json
+```
+
+---
+
+### `migrate`
+Applies a declarative `Migration` file to an exact `--target` Definition snapshot, emits a new immutable `--new-version` Definition validated against `toKindVersion` (schema, typed references, and P2 constraints), retargets and dry-run validates any explicit `--overlay` files, and lists downstream dependents pinning `--target`. Pass `--out-dir` to atomically emit new JSON files when all overlays are compatible.
+
+```bash
+go run ./cmd/orphyl migrate \
+  --pack ./packs/service_policy \
+  --migration ./packs/service_policy/migrations/retry_policy_1_to_2.json \
+  --target retry_policy/standard_retry@1.0.0 \
+  --new-version 2.0.0 \
+  --overlay ./packs/service_policy/overlays/enterprise_retry.json
 ```
