@@ -1,0 +1,359 @@
+package studio_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/migrate"
+	"github.com/dhawalhost/orphyl/studio"
+)
+
+func doJSON(t *testing.T, handler http.Handler, method, path string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r = bytes.NewReader(b)
+	}
+	req := httptest.NewRequest(method, path, r)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func copyDir(t *testing.T, src, dst string) {
+	t.Helper()
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		srcPath := filepath.Join(src, entry.Name())
+		dstPath := filepath.Join(dst, entry.Name())
+		if entry.IsDir() {
+			copyDir(t, srcPath, dstPath)
+			continue
+		}
+		data, err := os.ReadFile(srcPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dstPath, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestStudioEmbeddedUIAndWorkspaceEndpoints(t *testing.T) {
+	srv, err := studio.NewServerFromPack("../packs/traffic_routing", studio.Options{})
+	if err != nil {
+		t.Fatalf("NewServerFromPack: %v", err)
+	}
+	h := srv.Handler()
+
+	// Embedded Vite-built React + Tailwind HTML and hashed JS/CSS assets
+	indexRec := doJSON(t, h, http.MethodGet, "/", nil)
+	if indexRec.Code != http.StatusOK || !strings.Contains(indexRec.Body.String(), `<div id="root"></div>`) {
+		t.Fatalf("GET / failed: status=%d body=%q", indexRec.Code, indexRec.Body.String())
+	}
+	assetRe := regexp.MustCompile(`/assets/[^"'\s]+\.(?:js|css)`)
+	assetPaths := assetRe.FindAllString(indexRec.Body.String(), -1)
+	if len(assetPaths) < 2 {
+		t.Fatalf("expected built JS and CSS assets in index.html, got %v", assetPaths)
+	}
+	for _, ap := range assetPaths {
+		aRec := doJSON(t, h, http.MethodGet, ap, nil)
+		if aRec.Code != http.StatusOK || aRec.Body.Len() == 0 {
+			t.Fatalf("GET %s failed: status=%d len=%d", ap, aRec.Code, aRec.Body.Len())
+		}
+	}
+
+	// Unknown /api route returns 404 JSON instead of index HTML
+	api404 := doJSON(t, h, http.MethodGet, "/api/v1/does-not-exist", nil)
+	if api404.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for unknown API path, got %d", api404.Code)
+	}
+
+	// Workspace inspection
+	wsRec := doJSON(t, h, http.MethodGet, "/api/v1/workspace", nil)
+	if wsRec.Code != http.StatusOK {
+		t.Fatalf("workspace failed: %d %s", wsRec.Code, wsRec.Body.String())
+	}
+	var ws studio.WorkspaceResponse
+	if err := json.Unmarshal(wsRec.Body.Bytes(), &ws); err != nil {
+		t.Fatal(err)
+	}
+	if ws.Writable || len(ws.Kinds) != 4 || len(ws.Definitions) != 4 || len(ws.Overlays) != 2 {
+		t.Fatalf("unexpected workspace summary: kinds=%d defs=%d ovs=%d writable=%v", len(ws.Kinds), len(ws.Definitions), len(ws.Overlays), ws.Writable)
+	}
+
+	// Graph endpoint valid and 404 DEF_NOT_FOUND
+	gRec := doJSON(t, h, http.MethodGet, "/api/v1/graph?root=gateway_route/api_gateway@1.0.0", nil)
+	if gRec.Code != http.StatusOK {
+		t.Fatalf("graph failed: %d %s", gRec.Code, gRec.Body.String())
+	}
+	var gr studio.GraphResponse
+	if err := json.Unmarshal(gRec.Body.Bytes(), &gr); err != nil {
+		t.Fatal(err)
+	}
+	if len(gr.Dependencies) != 3 {
+		t.Fatalf("expected 3 dependencies, got %+v", gr.Dependencies)
+	}
+
+	g404 := doJSON(t, h, http.MethodGet, "/api/v1/graph?root=gateway_route/missing@1.0.0", nil)
+	if g404.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 DEF_NOT_FOUND, got %d %s", g404.Code, g404.Body.String())
+	}
+
+	// Resolve + Diff with multi-target overlays
+	resRec := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
+		Root:        "gateway_route/api_gateway@1.0.0",
+		Scope:       engine.Scope{Tenant: "beta"},
+		OverlayKeys: []string{"Overlay/beta-canary@1.0.0", "Overlay/beta-rate-limit@1.0.0"},
+	})
+	if resRec.Code != http.StatusOK {
+		t.Fatalf("resolve failed: %d %s", resRec.Code, resRec.Body.String())
+	}
+	var rr studio.ResolveResponse
+	if err := json.Unmarshal(resRec.Body.Bytes(), &rr); err != nil {
+		t.Fatal(err)
+	}
+	if !rr.Diff.Changed || len(rr.Diff.Nodes) != 2 {
+		t.Fatalf("expected 2 modified nodes in ResolveResponse.Diff, got %+v", rr.Diff)
+	}
+
+	// Stacking rejection
+	stackRec := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
+		Root:        "gateway_route/api_gateway@1.0.0",
+		Scope:       engine.Scope{Tenant: "beta"},
+		OverlayKeys: []string{"Overlay/beta-canary@1.0.0", "Overlay/beta-canary@1.0.0"},
+	})
+	if stackRec.Code != http.StatusBadRequest || !strings.Contains(stackRec.Body.String(), engine.CodeOverlayStackingNotSupported) {
+		t.Fatalf("expected stacking rejection, got %d %s", stackRec.Code, stackRec.Body.String())
+	}
+}
+
+func TestStudioAuthorDefinitionAndOverlayWorkflow(t *testing.T) {
+	tmpPack := filepath.Join(t.TempDir(), "traffic_routing")
+	copyDir(t, "../packs/traffic_routing", tmpPack)
+
+	srv, err := studio.NewServerFromPack(tmpPack, studio.Options{Writable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+
+	// Invalid Definition rejected cleanly on dry-run (sum != 100 -> CONSTRAINT_VIOLATION)
+	badDef := engine.Definition{
+		APIVersion: engine.APIVersionV1,
+		Kind:       "traffic_policy",
+		Metadata:   engine.Metadata{ID: "bad_tp", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec: json.RawMessage(`{
+			"pool": {"kind": "backend_pool", "id": "api_pool", "version": "1.0.0"},
+			"routes": [{"name": "primary", "backend": "v1"}],
+			"weights": {"v1": 70, "v2": 20}
+		}`),
+	}
+	badRec := doJSON(t, h, http.MethodPost, "/api/v1/definitions", studio.DefinitionAuthorRequest{
+		Definition: badDef,
+		DryRun:     true,
+	})
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), engine.CodeConstraintViolation) {
+		t.Fatalf("expected CONSTRAINT_VIOLATION, got %d %s", badRec.Code, badRec.Body.String())
+	}
+
+	// Valid Definition dry-run does NOT mutate store
+	goodDef := engine.Definition{
+		APIVersion: engine.APIVersionV1,
+		Kind:       "traffic_policy",
+		Metadata:   engine.Metadata{ID: "studio_tp", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec: json.RawMessage(`{
+			"pool": {"kind": "backend_pool", "id": "api_pool", "version": "1.0.0"},
+			"routes": [{"name": "primary", "backend": "v1"}, {"name": "shadow", "backend": "v2"}],
+			"weights": {"v1": 80, "v2": 20}
+		}`),
+	}
+	dryRec := doJSON(t, h, http.MethodPost, "/api/v1/definitions", studio.DefinitionAuthorRequest{
+		Definition: goodDef,
+		DryRun:     true,
+	})
+	if dryRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 dry-run, got %d %s", dryRec.Code, dryRec.Body.String())
+	}
+
+	// Save Definition writes immutable file under definitions/
+	saveRec := doJSON(t, h, http.MethodPost, "/api/v1/definitions", studio.DefinitionAuthorRequest{
+		Definition: goodDef,
+		DryRun:     false,
+	})
+	if saveRec.Code != http.StatusCreated {
+		t.Fatalf("expected 201 save, got %d %s", saveRec.Code, saveRec.Body.String())
+	}
+	var defResp studio.DefinitionAuthorResponse
+	if err := json.Unmarshal(saveRec.Body.Bytes(), &defResp); err != nil {
+		t.Fatal(err)
+	}
+	if !defResp.Persisted || defResp.WrittenFile == "" {
+		t.Fatalf("expected writtenFile in writable mode, got %+v", defResp)
+	}
+	if _, err := os.Stat(defResp.WrittenFile); err != nil {
+		t.Fatalf("written definition missing on disk: %v", err)
+	}
+
+	// Duplicate save rejected with 409 DEF_ALREADY_EXISTS
+	dupRec := doJSON(t, h, http.MethodPost, "/api/v1/definitions", studio.DefinitionAuthorRequest{
+		Definition: goodDef,
+		DryRun:     false,
+	})
+	if dupRec.Code != http.StatusConflict || !strings.Contains(dupRec.Body.String(), engine.CodeDefAlreadyExists) {
+		t.Fatalf("expected 409 DEF_ALREADY_EXISTS, got %d %s", dupRec.Code, dupRec.Body.String())
+	}
+
+	// Bounded Overlay dry-run & save
+	goodOv := engine.Overlay{
+		APIVersion: engine.APIVersionV1,
+		Kind:       engine.OverlayType,
+		Metadata:   engine.Metadata{ID: "studio-tp-ov", Version: "1.0.0"},
+		Spec: engine.OverlaySpec{
+			Target:  engine.Reference{Kind: "traffic_policy", ID: "studio_tp", Version: "1.0.0"},
+			Scope:   engine.Scope{Tenant: "acme"},
+			Changes: json.RawMessage(`{"weights": {"v1": 50, "v2": 50}}`),
+		},
+	}
+	ovDry := doJSON(t, h, http.MethodPost, "/api/v1/overlays", studio.OverlayAuthorRequest{
+		Overlay: goodOv,
+		DryRun:  true,
+	})
+	if ovDry.Code != http.StatusOK {
+		t.Fatalf("overlay dry-run failed: %d %s", ovDry.Code, ovDry.Body.String())
+	}
+	var ovResp studio.OverlayAuthorResponse
+	if err := json.Unmarshal(ovDry.Body.Bytes(), &ovResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(ovResp.FieldChanges) != 2 || ovResp.Provenance["/spec/weights/v1"].Source != engine.ProvenanceSourceOverlay {
+		t.Fatalf("unexpected overlay dry-run response: %+v", ovResp)
+	}
+
+	ovSave := doJSON(t, h, http.MethodPost, "/api/v1/overlays", studio.OverlayAuthorRequest{
+		Overlay: goodOv,
+		DryRun:  false,
+	})
+	if ovSave.Code != http.StatusCreated {
+		t.Fatalf("overlay save failed: %d %s", ovSave.Code, ovSave.Body.String())
+	}
+}
+
+func TestStudioMigrationDryRunApplyAndConcurrency(t *testing.T) {
+	tmpPack := filepath.Join(t.TempDir(), "service_policy")
+	copyDir(t, "../packs/service_policy", tmpPack)
+
+	srv, err := studio.NewServerFromPack(tmpPack, studio.Options{Writable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+
+	// Dry-run migration with 1 compatible + 1 blocked overlay
+	blockedOv := engine.Overlay{
+		APIVersion: engine.APIVersionV1,
+		Kind:       engine.OverlayType,
+		Metadata:   engine.Metadata{ID: "aggressive-retry", Version: "1.0.0"},
+		Spec: engine.OverlaySpec{
+			Target:  engine.Reference{Kind: "retry_policy", ID: "standard_retry", Version: "1.0.0"},
+			Scope:   engine.Scope{Tenant: "aggressive"},
+			Changes: json.RawMessage(`{"max_attempts": 8}`),
+		},
+	}
+	dryMig := doJSON(t, h, http.MethodPost, "/api/v1/migrations/run", studio.MigrationRunRequest{
+		MigrationKey:   "Migration/retry_policy-1-to-2@1.0.0",
+		Target:         "retry_policy/standard_retry@1.0.0",
+		NewVersion:     "2.0.0",
+		OverlayKeys:    []string{"Overlay/enterprise-retry@1.0.0"},
+		InlineOverlays: []engine.Overlay{blockedOv},
+		Apply:          false,
+	})
+	if dryMig.Code != http.StatusOK {
+		t.Fatalf("migration dry-run failed: %d %s", dryMig.Code, dryMig.Body.String())
+	}
+	var migResp studio.MigrationRunResponse
+	if err := json.Unmarshal(dryMig.Body.Bytes(), &migResp); err != nil {
+		t.Fatal(err)
+	}
+	if migResp.Compatible || len(migResp.Overlays) != 2 || len(migResp.Dependents) != 1 {
+		t.Fatalf("unexpected mixed migration result: %+v", migResp)
+	}
+
+	// Refuses Apply when blocked overlay present
+	blockedApply := doJSON(t, h, http.MethodPost, "/api/v1/migrations/run", studio.MigrationRunRequest{
+		MigrationKey:   "Migration/retry_policy-1-to-2@1.0.0",
+		Target:         "retry_policy/standard_retry@1.0.0",
+		NewVersion:     "2.0.0",
+		OverlayKeys:    []string{"Overlay/enterprise-retry@1.0.0"},
+		InlineOverlays: []engine.Overlay{blockedOv},
+		Apply:          true,
+	})
+	if blockedApply.Code != http.StatusBadRequest || !strings.Contains(blockedApply.Body.String(), migrate.CodeMigrationStepFailed) {
+		t.Fatalf("expected MIGRATION_STEP_FAILED on incompatible apply, got %d %s", blockedApply.Code, blockedApply.Body.String())
+	}
+
+	// Clean Apply persists 2.0.0 to store and writes files to disk without touching 1.0.0
+	cleanApply := doJSON(t, h, http.MethodPost, "/api/v1/migrations/run", studio.MigrationRunRequest{
+		MigrationKey: "Migration/retry_policy-1-to-2@1.0.0",
+		Target:       "retry_policy/standard_retry@1.0.0",
+		NewVersion:   "2.0.0",
+		OverlayKeys:  []string{"Overlay/enterprise-retry@1.0.0"},
+		Apply:        true,
+	})
+	if cleanApply.Code != http.StatusCreated {
+		t.Fatalf("expected 201 clean apply, got %d %s", cleanApply.Code, cleanApply.Body.String())
+	}
+	var applyResp studio.MigrationRunResponse
+	if err := json.Unmarshal(cleanApply.Body.Bytes(), &applyResp); err != nil {
+		t.Fatal(err)
+	}
+	if !applyResp.Applied || len(applyResp.WrittenFiles) != 2 {
+		t.Fatalf("unexpected apply response: %+v", applyResp)
+	}
+
+	// Concurrent readers under -race
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			r1 := doJSON(t, h, http.MethodGet, "/api/v1/workspace", nil)
+			if r1.Code != http.StatusOK {
+				t.Errorf("concurrent workspace status %d", r1.Code)
+			}
+			r2 := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
+				Root:        "retry_policy/standard_retry@2.0.0",
+				Scope:       engine.Scope{Tenant: "enterprise"},
+				OverlayKeys: []string{"Overlay/enterprise-retry@2.0.0"},
+			})
+			if r2.Code != http.StatusOK {
+				t.Errorf("concurrent resolve v2 status %d: %s", r2.Code, r2.Body.String())
+			}
+		}()
+	}
+	wg.Wait()
+}

@@ -66,6 +66,11 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added atomic `WriteResult` (`O_EXCL`, refuses partial writes on incompatible overlays) and wired `orphyl migrate` CLI subcommand.
 - Added `retry_policy@2.0.0` (`packs/service_policy/kinds/retry_policy_v2.json`) and `packs/service_policy/migrations/retry_policy_1_to_2.json` alongside unit (`migrate/migrate_test.go`) and integration (`tests/integration/migration_test.go`) suites.
 
+### 8. P7 (First Platform Module) — Orphyl Studio (`studio/` + `orphyl studio`)
+- Added top-level `studio/` package (`github.com/dhawalhost/orphyl/studio`) strictly above `engine/`, `pack/`, and `migrate/` (zero Core edits).
+- Implemented JSON HTTP API (`/api/v1/healthz`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`) with safe default in-memory session writes and opt-in `--write` immutable disk persistence (`O_CREATE|O_EXCL`).
+- Built the 5-tab schema-driven Control Plane UI in **React 19 + TypeScript + Tailwind CSS v4** (`studio/ui/` bundled via Vite into `studio/web/dist/` and embedded in Go via `//go:embed all:web/dist`): `Graph & Resolve` SVG DAG + provenance/diff, schema-driven `Author Definition` with live `sum-equals` indicators, `Overlay Builder` exposing only declared `Kind.Spec.Overrides`, `Migrations` dry-run/apply, and `Kinds Catalog`, wired into `orphyl studio` CLI.
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)
@@ -101,4 +106,4 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 | **P4 — Multi-Target Composition & `diff`**    | Multi-target overlays (<=1 per target), complex generic graphs, and deterministic `diff`             | Done (v0) | Multi-target graphs resolve and diff deterministically     |
 | **P5 — Migration**                          | Explicit version upgrades (`migrate/` + `orphyl migrate`)                                            | Done (v0) | Old instances upgraded safely into immutable snapshots     |
 | **P6 — Product validation**                 | Test with other developers/users                                                                     | Pending   | Evidence of adoption and differentiation                  |
-| **P7 — Expansion**                          | Modular platform capabilities built on Core                                                          | Pending   | UI, expressions, transforms, rules, workflows, registry   |
+| **P7 — Expansion**                          | Modular platform capabilities built on Core (`studio/` v0 started)                                   | In Progress | UI (`studio/`), expressions, transforms, rules, workflows, registry |

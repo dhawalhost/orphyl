@@ -1,7 +1,7 @@
 # Orphyl Platform & Capabilities Architecture
 
-> **Status: Architectural Vision / Planned (Not Yet Implemented in Repo).**  
-> Only **Layer 0 (Orphyl Core: `engine/`, `pack/`, `cmd/orphyl/`)** exists in the repository today (see [core-architecture.md](core-architecture.md)). Higher layers are designed to be built modularly *on top of* Core once Core's foundational capabilities (semantic constraints, diff, lifecycle) are proven across generic, complex configuration graphs (see [status.md](status.md)).
+> **Status: Modular Platform Vision (`studio/` Layer 3 v0 implemented; Layers 1–2 planned).**  
+> **Layer 0 (Orphyl Core: `engine/`, `pack/`, `migrate/`)** remains strictly standalone and domain-agnostic (see [core-architecture.md](core-architecture.md)). **Orphyl Studio (`studio/`, `orphyl studio`)** is the first optional Layer 3 Platform module built cleanly *on top of* Core; remaining runtime modules are designed to be added modularly below (see [status.md](status.md)).
 
 ---
 
@@ -14,7 +14,7 @@ Orphyl follows a two-tier product architecture:
 
 ```mermaid
 flowchart TB
-    L3["Layer 3 — Platform Services (Optional / Planned)<br/>Registry & Version Store API | Audit, Diff & Provenance UI | Multi-Tenant Control Plane"]
+    L3["Layer 3 — Platform Services (Studio v0 Implemented: studio/)<br/>Orphyl Studio HTTP API + Schema-Driven Authoring, Diff, Provenance & Migration UI"]
     L2_UI["Dynamic UI Renderer"]
     L2_Rules["Rules / Decision & Expression Eval"]
     L2_Transform["Template & Transform Runner"]
@@ -50,7 +50,7 @@ Each capability splits cleanly between **what Core owns**, **what a Capability P
 | **Template Engine** *(Planned)* | Versioned template definitions and typed parameter references, safe tenant overrides on allowed template variables/slots | Conceptual document/payload/prompt template Kinds and parameter schemas | Template rendering/interpolation, escaping, output formatting |
 | **Data Transformation Engine** *(Planned)* | Validated mapping/pipeline DAGs, cycle detection, tenant-specific field mapping overrides with provenance | Conceptual field-mapping, normalization, and pipeline-stage Kinds | Executing transformations over streaming/batch records, error handling, I/O |
 | **Workflow / Logic Engine** *(Planned)* | Static step/transition DAG validation, typed references between steps/policies, tenant-level step parameter overrides | Conceptual workflow, step, retry-policy, and trigger Kinds | Stateful execution, scheduling, retries, timers, external side effects, persistence of run state |
-| **Registry & Control Plane** *(Planned)* | Canonical hashes, structured errors, deterministic graph/resolution outputs (plus future `diff` module) | Governance/metadata conventions if needed | Central storage/DB, RBAC/auth, approval workflows, rollout/promotion, web UI |
+| **Registry & Control Plane (`studio/`)** *(v0 Implemented)* | Canonical hashes, structured errors, deterministic graph/resolution/diff/migration outputs | Governance/metadata conventions if needed | `studio/` + `orphyl studio`: local Go HTTP API + React/TypeScript/Tailwind Web UI (`studio/ui/` built into `studio/web/dist/` and embedded in the Go binary) for DAG inspection, Definition authoring, bounded Overlay builder, provenance/diff, and explicit migrations |
 
 ---
 

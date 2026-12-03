@@ -1,0 +1,262 @@
+export interface Metadata {
+  id: string;
+  version: string;
+  kindVersion?: string;
+}
+
+export interface Reference {
+  kind: string;
+  id: string;
+  version: string;
+}
+
+export interface Scope {
+  tenant?: string;
+  environment?: string;
+}
+
+export interface ReferenceRule {
+  path: string;
+  target_kind: string;
+  required?: boolean;
+}
+
+export type OverrideOperation =
+  | "replace-scalar"
+  | "map-entry-add-or-replace"
+  | "map-entry-replace";
+
+export interface OverrideRule {
+  path: string;
+  operation: OverrideOperation;
+  additionalProperties?: boolean;
+  min?: number;
+  max?: number;
+}
+
+export interface ConstraintRule {
+  type: "ref-member-of" | "sum-equals" | "unique-by";
+  path: string;
+  ref_path?: string;
+  target_path?: string;
+  target?: number | string;
+}
+
+export interface JSONSchema {
+  type?: string;
+  const?: unknown;
+  enum?: unknown[];
+  minimum?: number;
+  maximum?: number;
+  minItems?: number;
+  properties?: Record<string, JSONSchema>;
+  required?: string[];
+  items?: JSONSchema;
+  additionalProperties?: boolean | JSONSchema;
+  [key: string]: unknown;
+}
+
+export interface KindSpec {
+  schema: JSONSchema;
+  references: ReferenceRule[];
+  overrides: OverrideRule[];
+  constraints?: ConstraintRule[];
+}
+
+export interface Kind {
+  apiVersion: string;
+  kind: "Kind";
+  metadata: Metadata;
+  spec: KindSpec;
+}
+
+export interface Definition {
+  apiVersion: string;
+  kind: string;
+  metadata: Metadata;
+  spec: Record<string, unknown>;
+}
+
+export interface OverlaySpec {
+  target: Reference;
+  scope: Scope;
+  changes: Record<string, unknown>;
+}
+
+export interface Overlay {
+  apiVersion: string;
+  kind: "Overlay";
+  metadata: Metadata;
+  spec: OverlaySpec;
+}
+
+export interface MigrationStep {
+  op: "rename-field" | "set-default" | "remove-field" | "map-value";
+  from?: string;
+  to?: string;
+  path?: string;
+  value?: unknown;
+  mapping?: Record<string, unknown>;
+}
+
+export interface Migration {
+  apiVersion: string;
+  kind: "Migration";
+  metadata: Metadata;
+  spec: {
+    targetKind: string;
+    fromKindVersion: string;
+    toKindVersion: string;
+    steps: MigrationStep[];
+  };
+}
+
+export interface EngineError {
+  code: string;
+  artifact?: string;
+  path?: string;
+  message: string;
+}
+
+export interface Provenance {
+  source: "base" | "overlay";
+  definition?: string;
+  overlay?: string;
+  tenant?: string;
+  environment?: string;
+}
+
+export interface ResolvedDefinition {
+  definition: Definition;
+  kindVersion: string;
+  provenance: Record<string, Provenance>;
+}
+
+export interface ResolvedGraph {
+  root: Reference;
+  definitions: Record<string, ResolvedDefinition>;
+  dependencies?: Reference[];
+}
+
+export interface FieldDiff {
+  path: string;
+  op: "added" | "removed" | "modified";
+  before?: unknown;
+  after?: unknown;
+  beforeSource?: Provenance;
+  afterSource?: Provenance;
+}
+
+export interface NodeDiff {
+  key: string;
+  op: "added" | "removed" | "modified";
+  beforeKindVersion?: string;
+  afterKindVersion?: string;
+  fieldChanges?: FieldDiff[];
+}
+
+export interface GraphDiff {
+  beforeRoot: Reference;
+  afterRoot: Reference;
+  changed: boolean;
+  nodes: NodeDiff[];
+}
+
+export interface DefinitionItem {
+  ref: string;
+  kind: string;
+  id: string;
+  version: string;
+  kindVersion: string;
+  contentHash: string;
+  definition: Definition;
+}
+
+export interface OverlayItem {
+  key: string;
+  target: Reference;
+  scope: Scope;
+  overlay: Overlay;
+}
+
+export interface MigrationItem {
+  artifact: string;
+  targetKind: string;
+  fromKindVersion: string;
+  toKindVersion: string;
+  migration: Migration;
+}
+
+export interface WorkspaceResponse {
+  packDir?: string;
+  writable: boolean;
+  kinds: Kind[];
+  definitions: DefinitionItem[];
+  overlays: OverlayItem[];
+  migrations: MigrationItem[];
+}
+
+export interface GraphResponse {
+  root: string;
+  dependencies: string[];
+  edges: Record<string, string[]>;
+  kindVersions: Record<string, string>;
+}
+
+export interface ResolveResponse {
+  resolved: ResolvedGraph;
+  diff: GraphDiff;
+}
+
+export interface DefinitionAuthorResponse {
+  valid: boolean;
+  ref: string;
+  contentHash: string;
+  definition: Definition;
+  persisted: boolean;
+  writtenFile?: string;
+}
+
+export interface OverlayAuthorResponse {
+  valid: boolean;
+  key: string;
+  overlay: Overlay;
+  effectiveSpec: Record<string, unknown>;
+  provenance: Record<string, Provenance>;
+  fieldChanges: FieldDiff[];
+  persisted: boolean;
+  writtenFile?: string;
+}
+
+export interface OverlayMigrationResult {
+  sourceOverlay: string;
+  compatible: boolean;
+  migratedOverlay?: Overlay;
+  fieldChanges?: FieldDiff[];
+  error?: EngineError;
+}
+
+export interface DependentImpact {
+  definition: Reference;
+  kindVersion: string;
+  path: string;
+  currentRef: Reference;
+  newRef: Reference;
+}
+
+export interface MigrationRunResponse {
+  migration: string;
+  targetKind: string;
+  fromKindVersion: string;
+  toKindVersion: string;
+  sourceRef: Reference;
+  targetRef: Reference;
+  compatible: boolean;
+  contentHash: string;
+  definition: Definition;
+  fieldChanges: FieldDiff[];
+  overlays: OverlayMigrationResult[];
+  dependents: DependentImpact[];
+  applied: boolean;
+  writtenFiles?: string[];
+}
