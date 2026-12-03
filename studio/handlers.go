@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dhawalhost/orphyl/decision"
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/migrate"
 )
@@ -532,6 +533,38 @@ func (s *Server) handleMigrationRun(w http.ResponseWriter, r *http.Request) {
 		Applied:      true,
 		WrittenFiles: writtenFiles,
 	})
+}
+
+func (s *Server) handleDecisionEvaluate(w http.ResponseWriter, r *http.Request) {
+	var req DecisionEvaluateRequest
+	if err := decodeStrictBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	root, err := engine.ParseReference(strings.TrimSpace(req.Root))
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	overlays, err := s.collectOverlays(req.OverlayKeys, req.InlineOverlays)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+
+	resolved, err := engine.NewResolver(s.registry, s.store).Resolve(root, req.Scope, overlays)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+
+	res, err := decision.Evaluate(resolved, req.Input)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 func (s *Server) validateDefinitionCandidate(def engine.Definition) (engine.Definition, string, error) {

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dhawalhost/orphyl/decision"
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/studio"
@@ -356,4 +357,58 @@ func TestStudioMigrationDryRunApplyAndConcurrency(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+}
+
+func TestStudioDecisionEvaluateEndpoint(t *testing.T) {
+	srv, err := studio.NewServerFromPack("../packs/decisions", studio.Options{})
+	if err != nil {
+		t.Fatalf("NewServerFromPack decisions: %v", err)
+	}
+	h := srv.Handler()
+
+	// Base limits -> manual_review with base provenance
+	baseRec := doJSON(t, h, http.MethodPost, "/api/v1/decisions/evaluate", studio.DecisionEvaluateRequest{
+		Root:  "decision_table/request_triage@1.0.0",
+		Input: json.RawMessage(`{"amount": 2500, "risk_score": 40, "region": "us", "verified": true}`),
+	})
+	if baseRec.Code != http.StatusOK {
+		t.Fatalf("evaluate base failed: %d %s", baseRec.Code, baseRec.Body.String())
+	}
+	var baseRes decision.Result
+	if err := json.Unmarshal(baseRec.Body.Bytes(), &baseRes); err != nil {
+		t.Fatal(err)
+	}
+	if baseRes.Matched || !baseRes.UsedDefault || baseRes.Output["action"] != "manual_review" {
+		t.Fatalf("unexpected base decision output: %+v", baseRes)
+	}
+
+	// Enterprise overlay -> approve with overlay provenance
+	entRec := doJSON(t, h, http.MethodPost, "/api/v1/decisions/evaluate", studio.DecisionEvaluateRequest{
+		Root:        "decision_table/request_triage@1.0.0",
+		Scope:       engine.Scope{Tenant: "enterprise"},
+		OverlayKeys: []string{"Overlay/enterprise-limits@1.0.0"},
+		Input:       json.RawMessage(`{"amount": 2500, "risk_score": 40, "region": "us", "verified": true}`),
+	})
+	if entRec.Code != http.StatusOK {
+		t.Fatalf("evaluate enterprise failed: %d %s", entRec.Code, entRec.Body.String())
+	}
+	var entRes decision.Result
+	if err := json.Unmarshal(entRec.Body.Bytes(), &entRes); err != nil {
+		t.Fatal(err)
+	}
+	if !entRes.Matched || entRes.MatchedRuleIDs[0] != "auto_approve" || entRes.Output["action"] != "approve" {
+		t.Fatalf("unexpected enterprise decision output: %+v", entRes)
+	}
+	if entRes.ParameterProvenance["/spec/max_auto_approve_amount"].Source != engine.ProvenanceSourceOverlay {
+		t.Fatalf("expected overlay provenance in Studio response, got %+v", entRes.ParameterProvenance)
+	}
+
+	// Invalid input JSON rejected cleanly with 400 DECISION_INVALID
+	badRec := doJSON(t, h, http.MethodPost, "/api/v1/decisions/evaluate", studio.DecisionEvaluateRequest{
+		Root:  "decision_table/request_triage@1.0.0",
+		Input: json.RawMessage(`["not-an-object"]`),
+	})
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), decision.CodeDecisionInvalid) {
+		t.Fatalf("expected DECISION_INVALID on non-object input, got %d %s", badRec.Code, badRec.Body.String())
+	}
 }

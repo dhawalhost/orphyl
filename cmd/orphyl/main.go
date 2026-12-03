@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -14,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dhawalhost/orphyl/decision"
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/pack"
@@ -52,6 +54,8 @@ func main() {
 		err = runDiff(args)
 	case "migrate":
 		err = runMigrate(args)
+	case "evaluate":
+		err = runEvaluate(args)
 	case "studio":
 		err = runStudio(args)
 	case "-h", "--help", "help":
@@ -77,6 +81,7 @@ Commands:
   resolve   --pack <dir> --root <kind>/<id>@<version> [--tenant <t>] [--env <e>] [--overlay <file>]...
   diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--tenant <t>] [--env <e>] [--overlay <file>]...
   migrate   --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]
+  evaluate  --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--tenant <t>] [--env <e>] [--overlay <file>]...
   studio    --pack <dir> [--addr <host:port>] [--write]`)
 }
 
@@ -368,6 +373,72 @@ func runStudio(args []string) error {
 	case lErr := <-errCh:
 		return lErr
 	}
+}
+
+func runEvaluate(args []string) error {
+	fs := flag.NewFlagSet("evaluate", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	packDir := fs.String("pack", "", "path to pack directory")
+	rootStr := fs.String("root", "", "decision table reference (<kind>/<id>@<version>)")
+	inputPath := fs.String("input", "", "runtime input JSON file path (or '-' for stdin)")
+	validateOnly := fs.Bool("validate-only", false, "validate decision table and param pointers without evaluating input")
+	tenant := fs.String("tenant", "", "tenant scope")
+	env := fs.String("env", "", "environment scope")
+	var overlayPaths multiFlag
+	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *packDir == "" || *rootStr == "" {
+		return fmt.Errorf("--pack and --root are required")
+	}
+	if !*validateOnly && strings.TrimSpace(*inputPath) == "" {
+		return fmt.Errorf("--input or --validate-only is required")
+	}
+
+	root, err := engine.ParseReference(*rootStr)
+	if err != nil {
+		return err
+	}
+	lp, err := pack.LoadDir(*packDir)
+	if err != nil {
+		return err
+	}
+	overlays, err := loadOverlays(overlayPaths)
+	if err != nil {
+		return err
+	}
+
+	resolved, err := engine.NewResolver(lp.Registry, lp.Store).Resolve(root, engine.Scope{Tenant: *tenant, Environment: *env}, overlays)
+	if err != nil {
+		return err
+	}
+
+	if *validateOnly {
+		if err := decision.Validate(resolved); err != nil {
+			return err
+		}
+		return writeJSON(map[string]any{
+			"status": "valid",
+			"root":   root.String(),
+		})
+	}
+
+	var inputBytes []byte
+	if *inputPath == "-" {
+		inputBytes, err = io.ReadAll(os.Stdin)
+	} else {
+		inputBytes, err = os.ReadFile(*inputPath)
+	}
+	if err != nil {
+		return fmt.Errorf("read input JSON: %w", err)
+	}
+
+	res, err := decision.Evaluate(resolved, inputBytes)
+	if err != nil {
+		return err
+	}
+	return writeJSON(res)
 }
 
 func loadOverlays(paths []string) ([]engine.Overlay, error) {
