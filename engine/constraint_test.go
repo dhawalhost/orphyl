@@ -160,7 +160,7 @@ func TestSumEqualsBigRatAndOverlayAtomicity(t *testing.T) {
 	}
 
 	resolver := engine.NewResolver(reg, store)
-	scope := engine.Scope{Tenant: "t1"}
+	scope := engine.Scope{"tenant": "t1"}
 
 	// Valid overlay preserving sum=1 succeeds
 	res, err := resolver.Resolve(validDef.Ref(), scope, []engine.Overlay{{
@@ -359,7 +359,7 @@ func TestRefMemberOfCrossDefinitionAndPostOverlay(t *testing.T) {
 
 	// Overlay modifying referenced target (pool.primary) invalidates router's ref-member-of post-overlay
 	resolver := engine.NewResolver(reg, store)
-	scope := engine.Scope{Tenant: "t1"}
+	scope := engine.Scope{"tenant": "t1"}
 	_, err := resolver.Resolve(validRouter.Ref(), scope, []engine.Overlay{{
 		APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
 		Metadata: engine.Metadata{ID: "break-member", Version: "1.0.0"},

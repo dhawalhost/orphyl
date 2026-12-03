@@ -72,7 +72,7 @@ func TestServicePolicyMigrationEndToEnd(t *testing.T) {
 	// Old 1.0.0 endpoint continues resolving untouched
 	v1Res, err := resolver.Resolve(
 		engine.Reference{Kind: "service_endpoint", ID: "billing_api", Version: "1.0.0"},
-		engine.Scope{Tenant: "enterprise"},
+		engine.Scope{"tenant": "enterprise"},
 		[]engine.Overlay{enterpriseOv},
 	)
 	if err != nil {
@@ -85,7 +85,7 @@ func TestServicePolicyMigrationEndToEnd(t *testing.T) {
 	// New 2.0.0 retry policy resolves cleanly with migrated overlay
 	v2Res, err := resolver.Resolve(
 		cleanRes.TargetRef,
-		engine.Scope{Tenant: "enterprise"},
+		engine.Scope{"tenant": "enterprise"},
 		[]engine.Overlay{migratedOv},
 	)
 	if err != nil {
@@ -119,7 +119,7 @@ func TestServicePolicyMigrationEndToEnd(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "aggressive-retry", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  target,
-			Scope:   engine.Scope{Tenant: "aggressive"},
+			Scope:   engine.Scope{"tenant": "aggressive"},
 			Changes: json.RawMessage(`{"max_attempts": 8, "strategy": "fixed"}`),
 		},
 	}

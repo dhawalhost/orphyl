@@ -61,7 +61,7 @@ func TestLoadInvalidOverlayFixtureRejectedAtApply(t *testing.T) {
 	resolver := engine.NewResolver(lp.Registry, lp.Store)
 	_, err = resolver.Resolve(
 		engine.Reference{Kind: "status_mapping", ID: "delivery_status", Version: "1.0.0"},
-		engine.Scope{Tenant: "acme"},
+		engine.Scope{"tenant": "acme"},
 		[]engine.Overlay{ov},
 	)
 	if !engine.HasCode(err, engine.CodeOverlayPathNotAllowed) {

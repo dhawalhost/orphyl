@@ -46,7 +46,7 @@ func TestDecisionsPackEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entGraph, err := resolver.Resolve(root, engine.Scope{Tenant: "enterprise"}, []engine.Overlay{entOv})
+	entGraph, err := resolver.Resolve(root, engine.Scope{"tenant": "enterprise"}, []engine.Overlay{entOv})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestDecisionsPackEndToEnd(t *testing.T) {
 		t.Fatalf("expected auto_approve on enterprise overlay, got %+v", entRes)
 	}
 	if entRes.ParameterProvenance["/spec/max_auto_approve_amount"].Source != engine.ProvenanceSourceOverlay ||
-		entRes.ParameterProvenance["/spec/max_auto_approve_amount"].Tenant != "enterprise" {
+		entRes.ParameterProvenance["/spec/max_auto_approve_amount"].Scope["tenant"] != "enterprise" {
 		t.Fatalf("expected enterprise overlay provenance, got %+v", entRes.ParameterProvenance)
 	}
 
@@ -121,5 +121,36 @@ func TestPacklessDatabaseStyleDecisionWorkflow(t *testing.T) {
 	}
 	if !res.Matched || res.Output["decision"] != "approve" {
 		t.Fatalf("expected approve in packless workflow, got %+v", res)
+	}
+
+	// Custom multi-dimension scope (region + plan) without tenant/environment
+	euOv := engine.Overlay{
+		APIVersion: engine.APIVersionV1,
+		Kind:       engine.OverlayType,
+		Metadata:   engine.Metadata{ID: "eu-pro", Version: "1.0.0"},
+		Spec: engine.OverlaySpec{
+			Target:  engine.Reference{Kind: "threshold_profile", ID: "db_limits", Version: "1.0.0"},
+			Scope:   engine.Scope{"region": "eu", "plan": "pro"},
+			Changes: json.RawMessage(`{"max_auto_approve_amount": 2500}`),
+		},
+	}
+	euGraph, err := engine.NewResolver(reg, store).Resolve(
+		engine.Reference{Kind: "decision_table", ID: "db_policy", Version: "1.0.0"},
+		engine.Scope{"region": "eu", "plan": "pro"},
+		[]engine.Overlay{euOv},
+	)
+	if err != nil {
+		t.Fatalf("multi-dimension scope resolve failed: %v", err)
+	}
+	euRes, err := decision.Evaluate(euGraph, json.RawMessage(`{"amount": 2000}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !euRes.Matched || euRes.Output["decision"] != "approve" {
+		t.Fatalf("expected approve on eu+pro scope, got %+v", euRes)
+	}
+	prov := euRes.ParameterProvenance["/spec/max_auto_approve_amount"]
+	if prov.Scope["region"] != "eu" || prov.Scope["plan"] != "pro" {
+		t.Fatalf("expected multi-dimension provenance scope, got %+v", prov)
 	}
 }

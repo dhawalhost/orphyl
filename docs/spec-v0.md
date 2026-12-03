@@ -79,7 +79,7 @@ All Orphyl artifacts share `apiVersion: "config/v1"` (`engine.APIVersionV1`).
 ```
 - `metadata.id` and `metadata.version` must be non-empty and free of `'/'`, `'@'`, and whitespace; `metadata.version` cannot be `"latest"`.
 - `spec.target` must be a valid exact `Reference`.
-- `spec.scope` must specify at least one of `tenant` or `environment`; non-empty `tenant`/`environment` values cannot be whitespace-only or have leading/trailing whitespace (`OVERLAY_INVALID`).
+- `spec.scope` must be a non-empty map of key-value scope labels (at least one entry); every label key must be a valid identifier (`[a-z0-9._-]`), and every label value must be non-empty without leading or trailing whitespace (`OVERLAY_INVALID`).
 - `spec.changes` must be a non-empty JSON object (`OVERLAY_INVALID` / `OVERLAY_EMPTY_CHANGES`).
 
 ---
@@ -119,7 +119,7 @@ All Orphyl artifacts share `apiVersion: "config/v1"` (`engine.APIVersionV1`).
 - No implicit overlay discovery is performed.
 - For each overlay provided:
   - `ov.Spec.Target` must match a node in the resolved graph rooted at `root` (`OVERLAY_TARGET_MISMATCH`).
-  - Non-empty `ov.Spec.Scope.Tenant` must equal `scope.Tenant`, and non-empty `ov.Spec.Scope.Environment` must equal `scope.Environment` (`OVERLAY_SCOPE_MISMATCH`).
+  - Every key `k` in `ov.Spec.Scope` must match `scope[k] == ov.Spec.Scope[k]` (`OVERLAY_SCOPE_MISMATCH`).
 - Order of `overlays` in the slice has no effect on output; evaluation runs in deterministic sorted node key order.
 
 ### 4.2 `OverrideRule` Operations & Registration Rules
@@ -178,11 +178,13 @@ Registration rules (`KindRegistry.Register`):
   {
     "source": "overlay",
     "overlay": "acme-delivery-status@1.0.0",
-    "tenant": "acme",
-    "environment": "prod"
+    "scope": {
+      "tenant": "acme",
+      "environment": "prod"
+    }
   }
   ```
-  (`tenant` and `environment` use `omitempty` and reflect the applied `Overlay.Spec.Scope`).
+  (`scope` uses `omitempty` and reflects the applied `Overlay.Spec.Scope` key-value labels).
 - **No-op rule:** If an overlay writes a value that is `DeepEqualJSON` to the existing base value, effective provenance retains `source: "base"`.
 - **Canonical location:** Provenance is stored once per node inside `ResolvedGraph.Definitions[key].Provenance` (`definitions[key].provenance`).
 

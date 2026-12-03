@@ -457,7 +457,7 @@ func TestRunStepsAndOverlayRetargeting(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "tenant-clean", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  targetRef,
-			Scope:   engine.Scope{Tenant: "acme"},
+			Scope:   engine.Scope{"tenant": "acme"},
 			Changes: json.RawMessage(`{"mode": "fast", "nested": {"old_key": "beta"}}`),
 		},
 	}
@@ -568,7 +568,7 @@ func TestOverlayBlockedCasesAndOrderIndependence(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "b-ov", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  targetRef,
-			Scope:   engine.Scope{Tenant: "t1"},
+			Scope:   engine.Scope{"tenant": "t1"},
 			Changes: json.RawMessage(`{"nested": {"count": 8}}`), // exceeds v2 max 5
 		},
 	}
@@ -578,7 +578,7 @@ func TestOverlayBlockedCasesAndOrderIndependence(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "a-ov", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  targetRef,
-			Scope:   engine.Scope{Tenant: "t2"},
+			Scope:   engine.Scope{"tenant": "t2"},
 			Changes: json.RawMessage(`{"deprecated_flag": true}`), // touches removed field
 		},
 	}
@@ -588,7 +588,7 @@ func TestOverlayBlockedCasesAndOrderIndependence(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "c-ov", Version: "2.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  targetRef,
-			Scope:   engine.Scope{Tenant: "t3"},
+			Scope:   engine.Scope{"tenant": "t3"},
 			Changes: json.RawMessage(`{"mode": "safe"}`),
 		},
 	}
@@ -831,7 +831,7 @@ func TestLoadFileAndWriteResultImmutability(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "ov-w", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  engine.Reference{Kind: "policy", ID: "w", Version: "1.0.0"},
-			Scope:   engine.Scope{Environment: "prod"},
+			Scope:   engine.Scope{"environment": "prod"},
 			Changes: json.RawMessage(`{"nested": {"count": 4}}`),
 		},
 	}

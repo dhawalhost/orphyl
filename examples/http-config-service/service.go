@@ -40,12 +40,13 @@ func NewServiceFromPack(packDir string) (*Service, error) {
 
 	overlays := make(map[overlayKey]engine.Overlay, len(lp.Overlays))
 	for _, ov := range lp.Overlays {
-		if ov.Spec.Scope.Tenant == "" {
+		tenant := ov.Spec.Scope["tenant"]
+		if tenant == "" {
 			continue
 		}
 		key := overlayKey{
 			target: ov.Spec.Target.String(),
-			tenant: ov.Spec.Scope.Tenant,
+			tenant: tenant,
 		}
 		overlays[key] = ov
 	}
@@ -110,7 +111,7 @@ func (s *Service) handleGetEndpoint(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resolved, err := s.resolver.Resolve(root, engine.Scope{Tenant: tenant}, overlays)
+	resolved, err := s.resolver.Resolve(root, engine.Scope{"tenant": tenant}, overlays)
 	if err != nil {
 		writeEngineError(w, http.StatusBadRequest, err)
 		return

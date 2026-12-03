@@ -37,7 +37,7 @@ func TestSecondUnrelatedPackGenerality(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load enterprise overlay: %v", err)
 	}
-	entRes, err := resolver.Resolve(endpointRef, engine.Scope{Tenant: "enterprise"}, []engine.Overlay{ov})
+	entRes, err := resolver.Resolve(endpointRef, engine.Scope{"tenant": "enterprise"}, []engine.Overlay{ov})
 	if err != nil {
 		t.Fatalf("resolve enterprise service_endpoint: %v", err)
 	}

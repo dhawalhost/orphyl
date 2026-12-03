@@ -252,8 +252,12 @@ func resolveExpected(
 		var srcPtr *engine.Provenance
 		if prov, ok := paramProv[paramPath]; ok {
 			cp := prov
+			cp.Scope = prov.Scope.Clone()
 			srcPtr = &cp
-			paramProvOut[paramPath] = prov
+
+			provCopy := prov
+			provCopy.Scope = prov.Scope.Clone()
+			paramProvOut[paramPath] = provCopy
 		}
 		return val, paramPath, srcPtr, nil
 	}

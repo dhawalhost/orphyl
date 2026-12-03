@@ -3,10 +3,12 @@ import { Play } from "lucide-react";
 import { DagGraph } from "../components/DagGraph";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { JsonCodeBox } from "../components/JsonCodeBox";
+import { ScopeEditor, formatScope } from "../components/ScopeEditor";
 import { apiRequest } from "../lib/api";
 import type {
   GraphResponse,
   ResolveResponse,
+  Scope,
   WorkspaceResponse,
 } from "../types/api";
 
@@ -18,8 +20,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
   const defaultRoot =
     workspace.definitions[workspace.definitions.length - 1]?.ref ?? "";
   const [root, setRoot] = useState(defaultRoot);
-  const [tenant, setTenant] = useState("");
-  const [env, setEnv] = useState("");
+  const [scope, setScope] = useState<Scope>({});
   const [selectedOverlays, setSelectedOverlays] = useState<string[]>([]);
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [resolveRes, setResolveRes] = useState<ResolveResponse | null>(null);
@@ -48,10 +49,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
           method: "POST",
           body: JSON.stringify({
             root: targetRoot,
-            scope: {
-              tenant: tenant.trim() || undefined,
-              environment: env.trim() || undefined,
-            },
+            scope,
             overlayKeys: selectedOverlays,
           }),
         }),
@@ -74,12 +72,19 @@ export function ResolveView({ workspace }: ResolveViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [root]);
 
-  function toggleOverlay(key: string, ovTenant?: string, ovEnv?: string) {
+  function toggleOverlay(key: string, ovScope?: Scope) {
     setSelectedOverlays((prev) => {
       const exists = prev.includes(key);
       if (!exists) {
-        if (!tenant && ovTenant) setTenant(ovTenant);
-        if (!env && ovEnv) setEnv(ovEnv);
+        if (ovScope) {
+          setScope((cur) => {
+            const next = { ...cur };
+            for (const [k, v] of Object.entries(ovScope)) {
+              if (!next[k] && v) next[k] = v;
+            }
+            return next;
+          });
+        }
         return [...prev, key];
       }
       return prev.filter((k) => k !== key);
@@ -99,14 +104,14 @@ export function ResolveView({ workspace }: ResolveViewProps) {
           Graph, Resolution &amp; Provenance
         </h1>
         <p className="text-sm text-slate-500">
-          Inspect exact-version DAG edges, compose non-stacking tenant/environment
-          overlays, and audit RFC 6901 leaf provenance.
+          Inspect exact-version DAG edges, compose non-stacking scoped overlays,
+          and audit RFC 6901 leaf provenance.
         </p>
       </div>
 
       <ErrorBanner kind="error" message={error} />
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[1.5fr_1fr_1fr_auto] sm:items-end">
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
         <label className="flex flex-col gap-1">
           <span className="text-xs font-semibold text-slate-600">
             Root Definition
@@ -124,37 +129,13 @@ export function ResolveView({ workspace }: ResolveViewProps) {
           </select>
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Tenant Scope
-          </span>
-          <input
-            type="text"
-            value={tenant}
-            onChange={(e) => setTenant(e.target.value)}
-            placeholder="e.g. enterprise, beta"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Environment Scope
-          </span>
-          <input
-            type="text"
-            value={env}
-            onChange={(e) => setEnv(e.target.value)}
-            placeholder="e.g. prod, staging"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-          />
-        </label>
+        <ScopeEditor scope={scope} onChange={setScope} defaultKey="tenant" />
 
         <button
           type="button"
           onClick={() => void runResolve()}
           disabled={loading}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+          className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
         >
           <Play className="h-4 w-4" />
           {loading ? "Resolving..." : "Resolve Graph"}
@@ -178,11 +159,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
             {workspace.overlays.map((o) => {
               const targetStr = `${o.target.kind}/${o.target.id}@${o.target.version}`;
-              const scopeParts: string[] = [];
-              if (o.scope.tenant) scopeParts.push(`tenant=${o.scope.tenant}`);
-              if (o.scope.environment) {
-                scopeParts.push(`env=${o.scope.environment}`);
-              }
+              const scopeSummary = formatScope(o.scope);
               return (
                 <label
                   key={o.key}
@@ -191,13 +168,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
                   <input
                     type="checkbox"
                     checked={selectedOverlays.includes(o.key)}
-                    onChange={() =>
-                      toggleOverlay(
-                        o.key,
-                        o.scope.tenant,
-                        o.scope.environment,
-                      )
-                    }
+                    onChange={() => toggleOverlay(o.key, o.scope)}
                     className="mt-0.5 h-4 w-4 accent-blue-700"
                   />
                   <div className="min-w-0">
@@ -206,7 +177,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
                     </div>
                     <div className="truncate text-xs text-slate-500">
                       target: <span className="font-mono">{targetStr}</span> |{" "}
-                      {scopeParts.join(", ")}
+                      {scopeSummary}
                     </div>
                   </div>
                 </label>
@@ -282,8 +253,9 @@ export function ResolveView({ workspace }: ResolveViewProps) {
                 {provKeys.map((ptr) => {
                   const p = activeNode!.provenance[ptr];
                   const isOv = p.source === "overlay";
+                  const scopeStr = formatScope(p.scope);
                   const attr = isOv
-                    ? `${p.overlay ?? ""}${p.tenant ? ` tenant=${p.tenant}` : ""}${p.environment ? ` env=${p.environment}` : ""}`
+                    ? `${p.overlay ?? ""}${scopeStr ? ` (${scopeStr})` : ""}`
                     : p.definition ?? "";
                   return (
                     <tr key={ptr} className="border-b border-slate-100">

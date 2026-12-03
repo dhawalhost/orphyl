@@ -78,10 +78,10 @@ func printUsage() {
 Commands:
   validate  --pack <dir>
   graph     --pack <dir> --root <kind>/<id>@<version>
-  resolve   --pack <dir> --root <kind>/<id>@<version> [--tenant <t>] [--env <e>] [--overlay <file>]...
-  diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--tenant <t>] [--env <e>] [--overlay <file>]...
+  resolve   --pack <dir> --root <kind>/<id>@<version> [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   migrate   --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]
-  evaluate  --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--tenant <t>] [--env <e>] [--overlay <file>]...
+  evaluate  --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   studio    --pack <dir> [--addr <host:port>] [--write]`)
 }
 
@@ -176,8 +176,10 @@ func runResolve(args []string) error {
 	fs.SetOutput(os.Stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	rootStr := fs.String("root", "", "root reference (<kind>/<id>@<version>)")
-	tenant := fs.String("tenant", "", "tenant scope")
-	env := fs.String("env", "", "environment scope")
+	tenant := fs.String("tenant", "", "shorthand for --scope tenant=<t>")
+	env := fs.String("env", "", "shorthand for --scope environment=<e>")
+	var scopePairs multiFlag
+	fs.Var(&scopePairs, "scope", "scope label key=value (repeatable, e.g. --scope region=eu)")
 	var overlayPaths multiFlag
 	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file (repeatable, max 1 per target definition)")
 	if err := fs.Parse(args); err != nil {
@@ -187,6 +189,10 @@ func runResolve(args []string) error {
 		return fmt.Errorf("--pack and --root are required")
 	}
 
+	scope, err := buildScope(scopePairs, *tenant, *env)
+	if err != nil {
+		return err
+	}
 	root, err := engine.ParseReference(*rootStr)
 	if err != nil {
 		return err
@@ -202,7 +208,7 @@ func runResolve(args []string) error {
 	}
 
 	resolver := engine.NewResolver(lp.Registry, lp.Store)
-	resolved, err := resolver.Resolve(root, engine.Scope{Tenant: *tenant, Environment: *env}, overlays)
+	resolved, err := resolver.Resolve(root, scope, overlays)
 	if err != nil {
 		return err
 	}
@@ -215,8 +221,10 @@ func runDiff(args []string) error {
 	packDir := fs.String("pack", "", "path to pack directory")
 	beforeRootStr := fs.String("root", "", "before root reference (<kind>/<id>@<version>)")
 	afterRootStr := fs.String("after-root", "", "optional after root reference (defaults to --root)")
-	tenant := fs.String("tenant", "", "tenant scope for after graph")
-	env := fs.String("env", "", "environment scope for after graph")
+	tenant := fs.String("tenant", "", "shorthand for --scope tenant=<t>")
+	env := fs.String("env", "", "shorthand for --scope environment=<e>")
+	var scopePairs multiFlag
+	fs.Var(&scopePairs, "scope", "scope label key=value for after graph (repeatable)")
 	var overlayPaths multiFlag
 	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file for after graph (repeatable)")
 	if err := fs.Parse(args); err != nil {
@@ -226,6 +234,10 @@ func runDiff(args []string) error {
 		return fmt.Errorf("--pack and --root are required")
 	}
 
+	scope, err := buildScope(scopePairs, *tenant, *env)
+	if err != nil {
+		return err
+	}
 	beforeRoot, err := engine.ParseReference(*beforeRootStr)
 	if err != nil {
 		return err
@@ -252,7 +264,7 @@ func runDiff(args []string) error {
 	if err != nil {
 		return err
 	}
-	afterGraph, err := resolver.Resolve(afterRoot, engine.Scope{Tenant: *tenant, Environment: *env}, overlays)
+	afterGraph, err := resolver.Resolve(afterRoot, scope, overlays)
 	if err != nil {
 		return err
 	}
@@ -382,8 +394,10 @@ func runEvaluate(args []string) error {
 	rootStr := fs.String("root", "", "decision table reference (<kind>/<id>@<version>)")
 	inputPath := fs.String("input", "", "runtime input JSON file path (or '-' for stdin)")
 	validateOnly := fs.Bool("validate-only", false, "validate decision table and param pointers without evaluating input")
-	tenant := fs.String("tenant", "", "tenant scope")
-	env := fs.String("env", "", "environment scope")
+	tenant := fs.String("tenant", "", "shorthand for --scope tenant=<t>")
+	env := fs.String("env", "", "shorthand for --scope environment=<e>")
+	var scopePairs multiFlag
+	fs.Var(&scopePairs, "scope", "scope label key=value (repeatable)")
 	var overlayPaths multiFlag
 	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file (repeatable)")
 	if err := fs.Parse(args); err != nil {
@@ -396,6 +410,10 @@ func runEvaluate(args []string) error {
 		return fmt.Errorf("--input or --validate-only is required")
 	}
 
+	scope, err := buildScope(scopePairs, *tenant, *env)
+	if err != nil {
+		return err
+	}
 	root, err := engine.ParseReference(*rootStr)
 	if err != nil {
 		return err
@@ -409,7 +427,7 @@ func runEvaluate(args []string) error {
 		return err
 	}
 
-	resolved, err := engine.NewResolver(lp.Registry, lp.Store).Resolve(root, engine.Scope{Tenant: *tenant, Environment: *env}, overlays)
+	resolved, err := engine.NewResolver(lp.Registry, lp.Store).Resolve(root, scope, overlays)
 	if err != nil {
 		return err
 	}
@@ -439,6 +457,25 @@ func runEvaluate(args []string) error {
 		return err
 	}
 	return writeJSON(res)
+}
+
+func buildScope(pairs []string, tenant, env string) (engine.Scope, error) {
+	scope := make(engine.Scope)
+	for _, raw := range pairs {
+		k, v, ok := strings.Cut(raw, "=")
+		k = strings.TrimSpace(k)
+		if !ok || k == "" || strings.TrimSpace(v) == "" {
+			return nil, fmt.Errorf("invalid --scope %q; expected key=value with non-empty key and value", raw)
+		}
+		scope[k] = v
+	}
+	if strings.TrimSpace(tenant) != "" {
+		scope["tenant"] = tenant
+	}
+	if strings.TrimSpace(env) != "" {
+		scope["environment"] = env
+	}
+	return scope, nil
 }
 
 func loadOverlays(paths []string) ([]engine.Overlay, error) {

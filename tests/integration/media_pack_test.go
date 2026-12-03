@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/dhawalhost/orphyl/engine"
@@ -72,7 +73,7 @@ func TestMediaPackEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load acme overlay: %v", err)
 	}
-	acmeRes, err := resolver.Resolve(statusRef, engine.Scope{Tenant: "acme"}, []engine.Overlay{acmeOv})
+	acmeRes, err := resolver.Resolve(statusRef, engine.Scope{"tenant": "acme"}, []engine.Overlay{acmeOv})
 	if err != nil {
 		t.Fatalf("resolve acme status_mapping: %v", err)
 	}
@@ -111,18 +112,18 @@ func TestMediaPackEndToEnd(t *testing.T) {
 	wantProv := map[string]engine.Provenance{
 		"/spec/status_type":              {Source: "base", Definition: "status_mapping/delivery_status@1.0.0"},
 		"/spec/mapping/PENDING":          {Source: "base", Definition: "status_mapping/delivery_status@1.0.0"},
-		"/spec/mapping/READY_FOR_EXPORT": {Source: "overlay", Overlay: "acme-delivery-status@1.0.0", Tenant: "acme"},
-		"/spec/mapping/DELIVERED_OK":     {Source: "overlay", Overlay: "acme-delivery-status@1.0.0", Tenant: "acme"},
+		"/spec/mapping/READY_FOR_EXPORT": {Source: "overlay", Overlay: "acme-delivery-status@1.0.0", Scope: engine.Scope{"tenant": "acme"}},
+		"/spec/mapping/DELIVERED_OK":     {Source: "overlay", Overlay: "acme-delivery-status@1.0.0", Scope: engine.Scope{"tenant": "acme"}},
 	}
 	for path, want := range wantProv {
 		got, ok := acmeDef.Provenance[path]
-		if !ok || got != want {
+		if !ok || !reflect.DeepEqual(got, want) {
 			t.Fatalf("provenance[%q] = %+v (exists=%v), want %+v", path, got, ok, want)
 		}
 	}
 
 	// 4. Tenant isolation: non-overlaid tenant "globex" receives identical base mapping.
-	globexRes, err := resolver.Resolve(statusRef, engine.Scope{Tenant: "globex"}, nil)
+	globexRes, err := resolver.Resolve(statusRef, engine.Scope{"tenant": "globex"}, nil)
 	if err != nil {
 		t.Fatalf("resolve globex status_mapping: %v", err)
 	}

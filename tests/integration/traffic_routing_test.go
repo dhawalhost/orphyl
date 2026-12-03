@@ -47,7 +47,7 @@ func TestTrafficRoutingConstraintsAndMultiTargetDiffEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected base weights: %+v", baseSpec.Weights)
 	}
 
-	betaPolicy, err := resolver.Resolve(policyRoot, engine.Scope{Tenant: "beta"}, []engine.Overlay{canaryOv})
+	betaPolicy, err := resolver.Resolve(policyRoot, engine.Scope{"tenant": "beta"}, []engine.Overlay{canaryOv})
 	if err != nil {
 		t.Fatalf("beta policy resolve: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestTrafficRoutingConstraintsAndMultiTargetDiffEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("base gateway resolve: %v", err)
 	}
-	betaGateway, err := resolver.Resolve(gatewayRoot, engine.Scope{Tenant: "beta"}, lp.Overlays)
+	betaGateway, err := resolver.Resolve(gatewayRoot, engine.Scope{"tenant": "beta"}, lp.Overlays)
 	if err != nil {
 		t.Fatalf("beta gateway multi-overlay resolve: %v", err)
 	}
@@ -100,11 +100,11 @@ func TestTrafficRoutingConstraintsAndMultiTargetDiffEndToEnd(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "bad-canary", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  policyRoot,
-			Scope:   engine.Scope{Tenant: "beta"},
+			Scope:   engine.Scope{"tenant": "beta"},
 			Changes: json.RawMessage(`{"weights":{"v1":60}}`),
 		},
 	}
-	if _, err := resolver.Resolve(policyRoot, engine.Scope{Tenant: "beta"}, []engine.Overlay{badOverlay}); !engine.HasCode(err, engine.CodeConstraintViolation) {
+	if _, err := resolver.Resolve(policyRoot, engine.Scope{"tenant": "beta"}, []engine.Overlay{badOverlay}); !engine.HasCode(err, engine.CodeConstraintViolation) {
 		t.Fatalf("expected %s for unbalanced overlay, got %v", engine.CodeConstraintViolation, err)
 	}
 }

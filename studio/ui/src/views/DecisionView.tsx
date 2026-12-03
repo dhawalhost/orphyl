@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 import { CheckCircle2, Play, XCircle } from "lucide-react";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { JsonCodeBox } from "../components/JsonCodeBox";
+import { ScopeEditor, formatScope } from "../components/ScopeEditor";
 import { apiRequest } from "../lib/api";
 import type {
   DecisionEvaluateResponse,
   DefinitionItem,
+  Scope,
   WorkspaceResponse,
 } from "../types/api";
 
@@ -29,8 +31,7 @@ export function DecisionView({ workspace }: DecisionViewProps) {
     decisionDefs.length > 0 ? decisionDefs : workspace.definitions;
 
   const [root, setRoot] = useState(candidates[0]?.ref ?? "");
-  const [tenant, setTenant] = useState("");
-  const [env, setEnv] = useState("");
+  const [scope, setScope] = useState<Scope>({});
   const [selectedOverlays, setSelectedOverlays] = useState<string[]>([]);
   const [inputText, setInputText] = useState(
     JSON.stringify(
@@ -55,13 +56,20 @@ export function DecisionView({ workspace }: DecisionViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace.definitions.length]);
 
-  function toggleOverlay(key: string, ovTenant?: string, ovEnv?: string) {
+  function toggleOverlay(key: string, ovScope?: Scope) {
     setSelectedOverlays((prev) => {
       if (prev.includes(key)) {
         return prev.filter((k) => k !== key);
       }
-      if (!tenant && ovTenant) setTenant(ovTenant);
-      if (!env && ovEnv) setEnv(ovEnv);
+      if (ovScope) {
+        setScope((cur) => {
+          const next = { ...cur };
+          for (const [k, v] of Object.entries(ovScope)) {
+            if (!next[k] && v) next[k] = v;
+          }
+          return next;
+        });
+      }
       return [...prev, key];
     });
   }
@@ -86,10 +94,7 @@ export function DecisionView({ workspace }: DecisionViewProps) {
           method: "POST",
           body: JSON.stringify({
             root,
-            scope: {
-              tenant: tenant.trim() || undefined,
-              environment: env.trim() || undefined,
-            },
+            scope,
             overlayKeys: selectedOverlays,
             input: parsedInput,
           }),
@@ -122,7 +127,7 @@ export function DecisionView({ workspace }: DecisionViewProps) {
 
       <ErrorBanner kind="error" message={error} />
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-[1.5fr_1fr_1fr_auto] sm:items-end">
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
         <label className="flex flex-col gap-1">
           <span className="text-xs font-semibold text-slate-600">
             Decision Table Definition
@@ -141,37 +146,13 @@ export function DecisionView({ workspace }: DecisionViewProps) {
           </select>
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Tenant Scope
-          </span>
-          <input
-            type="text"
-            value={tenant}
-            onChange={(e) => setTenant(e.target.value)}
-            placeholder="e.g. enterprise"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Environment Scope
-          </span>
-          <input
-            type="text"
-            value={env}
-            onChange={(e) => setEnv(e.target.value)}
-            placeholder="e.g. prod"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-          />
-        </label>
+        <ScopeEditor scope={scope} onChange={setScope} defaultKey="tenant" />
 
         <button
           type="button"
           disabled={!root || loading}
           onClick={() => void runEvaluate()}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
+          className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
         >
           <Play className="h-4 w-4" />
           {loading ? "Evaluating..." : "Evaluate"}
@@ -207,18 +188,13 @@ export function DecisionView({ workspace }: DecisionViewProps) {
                     <input
                       type="checkbox"
                       checked={selectedOverlays.includes(o.key)}
-                      onChange={() =>
-                        toggleOverlay(
-                          o.key,
-                          o.scope.tenant,
-                          o.scope.environment,
-                        )
-                      }
+                      onChange={() => toggleOverlay(o.key, o.scope)}
                       className="h-4 w-4 accent-blue-700"
                     />
                     <code className="font-semibold text-slate-800">{o.key}</code>
                     <span className="text-slate-500">
                       → {o.target.kind}/{o.target.id}@{o.target.version}
+                      {formatScope(o.scope) ? ` | ${formatScope(o.scope)}` : ""}
                     </span>
                   </label>
                 ))}
@@ -291,7 +267,7 @@ export function DecisionView({ workspace }: DecisionViewProps) {
                             }`}
                           >
                             {isOv
-                              ? `${p.overlay}${p.tenant ? ` tenant=${p.tenant}` : ""}`
+                              ? `${p.overlay}${formatScope(p.scope) ? ` (${formatScope(p.scope)})` : ""}`
                               : `base: ${p.definition}`}
                           </span>
                         </div>

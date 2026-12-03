@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Lock, Plus, Save, ShieldCheck, Trash2 } from "lucide-react";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { JsonCodeBox } from "../components/JsonCodeBox";
+import { ScopeEditor } from "../components/ScopeEditor";
 import {
   apiRequest,
   cloneJSON,
@@ -15,6 +16,7 @@ import type {
   Kind,
   OverlayAuthorResponse,
   OverrideRule,
+  Scope,
   WorkspaceResponse,
 } from "../types/api";
 
@@ -27,8 +29,7 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
   const [targetRef, setTargetRef] = useState(workspace.definitions[0]?.ref ?? "");
   const [ovID, setOvID] = useState("custom-overlay");
   const [ovVersion, setOvVersion] = useState("1.0.0");
-  const [tenant, setTenant] = useState("acme");
-  const [env, setEnv] = useState("");
+  const [scope, setScope] = useState<Scope>({ tenant: "acme" });
   const [changes, setChanges] = useState<Record<string, unknown>>({});
   const [activeRules, setActiveRules] = useState<Record<string, boolean>>({});
   const [newKeyDraft, setNewKeyDraft] = useState<Record<string, { key: string; val: string }>>({});
@@ -74,10 +75,6 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
     }
   }
 
-  const scopeObj: { tenant?: string; environment?: string } = {};
-  if (tenant.trim()) scopeObj.tenant = tenant.trim();
-  if (env.trim()) scopeObj.environment = env.trim();
-
   const overlayEnvelope = {
     apiVersion: "config/v1",
     kind: "Overlay",
@@ -89,7 +86,7 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
       target: defItem
         ? { kind: defItem.kind, id: defItem.id, version: defItem.version }
         : { kind: "", id: "", version: "" },
-      scope: scopeObj,
+      scope,
       changes,
     },
   };
@@ -125,7 +122,7 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
     <div className="flex flex-col gap-4">
       <div>
         <h1 className="text-xl font-bold text-slate-900">
-          Bounded Tenant / Environment Overlay Builder
+          Bounded Scoped Overlay Builder
         </h1>
         <p className="text-sm text-slate-500">
           Exposes only extension points explicitly declared in{" "}
@@ -134,8 +131,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
         </p>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-5">
-        <label className="flex flex-col gap-1 sm:col-span-2">
+      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-[1.5fr_1fr_0.7fr_1.4fr] lg:items-start">
+        <label className="flex flex-col gap-1">
           <span className="text-xs font-semibold text-slate-600">
             Target Definition
           </span>
@@ -174,26 +171,7 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
           />
         </label>
 
-        <div className="grid grid-cols-2 gap-2">
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">Tenant</span>
-            <input
-              type="text"
-              value={tenant}
-              onChange={(e) => setTenant(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-            />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-xs font-semibold text-slate-600">Env</span>
-            <input
-              type="text"
-              value={env}
-              onChange={(e) => setEnv(e.target.value)}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-            />
-          </label>
-        </div>
+        <ScopeEditor scope={scope} onChange={setScope} defaultKey="region" defaultValue="eu" />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

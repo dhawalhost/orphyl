@@ -236,5 +236,6 @@ func provPtr(m map[string]Provenance, path string) *Provenance {
 		return nil
 	}
 	cp := p
+	cp.Scope = p.Scope.Clone()
 	return &cp
 }
