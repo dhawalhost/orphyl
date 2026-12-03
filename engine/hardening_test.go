@@ -341,28 +341,38 @@ func TestEnvironmentScopeNestedOverridesAndBigRatBounds(t *testing.T) {
 	}
 	resolver := engine.NewResolver(reg, store)
 
-	t.Run("environment-only overlay records Provenance.Environment", func(t *testing.T) {
+	t.Run("arbitrary dimension and multi-label scopes record Provenance.Scope", func(t *testing.T) {
 		ov := engine.Overlay{
 			APIVersion: engine.APIVersionV1,
 			Kind:       engine.OverlayType,
 			Metadata:   engine.Metadata{ID: "prod-ov", Version: "1.0.0"},
 			Spec: engine.OverlaySpec{
 				Target:  def.Ref(),
-				Scope:   engine.Scope{Environment: "prod"},
+				Scope:   engine.Scope{"environment": "prod", "region": "eu"},
 				Changes: json.RawMessage(`{"nested":{"a":{"b":"prod-val"}}}`),
 			},
 		}
-		res, err := resolver.Resolve(def.Ref(), engine.Scope{Environment: "prod"}, []engine.Overlay{ov})
+		res, err := resolver.Resolve(def.Ref(), engine.Scope{"environment": "prod", "region": "eu", "extra": "ignored"}, []engine.Overlay{ov})
 		if err != nil {
 			t.Fatalf("resolve failed: %v", err)
 		}
 		prov := res.Definitions[def.Ref().String()].Provenance["/spec/nested/a/b"]
-		if prov.Source != engine.ProvenanceSourceOverlay || prov.Environment != "prod" || prov.Overlay != "prod-ov@1.0.0" {
-			t.Fatalf("expected environment provenance, got %+v", prov)
+		if prov.Source != engine.ProvenanceSourceOverlay || prov.Scope["environment"] != "prod" || prov.Scope["region"] != "eu" || prov.Overlay != "prod-ov@1.0.0" {
+			t.Fatalf("expected multi-label scope provenance, got %+v", prov)
 		}
 
-		// Mismatched environment rejected
-		_, err = resolver.Resolve(def.Ref(), engine.Scope{Environment: "staging"}, []engine.Overlay{ov})
+		// Mutating returned Scope clone must not corrupt other resolved output if re-resolved
+		prov.Scope["region"] = "mutated"
+		res2, err := resolver.Resolve(def.Ref(), engine.Scope{"environment": "prod", "region": "eu"}, []engine.Overlay{ov})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res2.Definitions[def.Ref().String()].Provenance["/spec/nested/a/b"].Scope["region"] != "eu" {
+			t.Fatalf("expected immutable provenance scope clone")
+		}
+
+		// Mismatched dimension rejected on exact missing/different label
+		_, err = resolver.Resolve(def.Ref(), engine.Scope{"environment": "prod", "region": "us"}, []engine.Overlay{ov})
 		if !engine.HasCode(err, engine.CodeOverlayScopeMismatch) {
 			t.Fatalf("expected %s, got %v", engine.CodeOverlayScopeMismatch, err)
 		}
@@ -375,11 +385,11 @@ func TestEnvironmentScopeNestedOverridesAndBigRatBounds(t *testing.T) {
 			Metadata:   engine.Metadata{ID: "empty-nested", Version: "1.0.0"},
 			Spec: engine.OverlaySpec{
 				Target:  def.Ref(),
-				Scope:   engine.Scope{Environment: "prod"},
+				Scope:   engine.Scope{"environment": "prod"},
 				Changes: json.RawMessage(`{"nested":{"a":{}}}`),
 			},
 		}
-		if _, err := resolver.Resolve(def.Ref(), engine.Scope{Environment: "prod"}, []engine.Overlay{ov}); !engine.HasCode(err, engine.CodeOverlayEmptyChanges) {
+		if _, err := resolver.Resolve(def.Ref(), engine.Scope{"environment": "prod"}, []engine.Overlay{ov}); !engine.HasCode(err, engine.CodeOverlayEmptyChanges) {
 			t.Fatalf("expected %s, got %v", engine.CodeOverlayEmptyChanges, err)
 		}
 	})
@@ -391,11 +401,11 @@ func TestEnvironmentScopeNestedOverridesAndBigRatBounds(t *testing.T) {
 			Metadata:   engine.Metadata{ID: "big-ov", Version: "1.0.0"},
 			Spec: engine.OverlaySpec{
 				Target:  def.Ref(),
-				Scope:   engine.Scope{Environment: "prod"},
+				Scope:   engine.Scope{"environment": "prod"},
 				Changes: json.RawMessage(`{"big_num":9007199254740993}`),
 			},
 		}
-		_, err := resolver.Resolve(def.Ref(), engine.Scope{Environment: "prod"}, []engine.Overlay{ov})
+		_, err := resolver.Resolve(def.Ref(), engine.Scope{"environment": "prod"}, []engine.Overlay{ov})
 		if !engine.HasCode(err, engine.CodeOverlayConstraintViolation) {
 			t.Fatalf("expected %s for 2^53+1 > 2^53, got %v", engine.CodeOverlayConstraintViolation, err)
 		}
@@ -706,7 +716,7 @@ func TestOverlayEnvelopeScopeValidationAndNilGuards(t *testing.T) {
 				ov: engine.Overlay{
 					APIVersion: "v0", Kind: engine.OverlayType,
 					Metadata: engine.Metadata{ID: "o1", Version: "1.0.0"},
-					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{Tenant: "acme"}, Changes: json.RawMessage(`{"a":1}`)},
+					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{"tenant": "acme"}, Changes: json.RawMessage(`{"a":1}`)},
 				},
 				code: engine.CodeOverlayInvalid,
 			},
@@ -715,7 +725,7 @@ func TestOverlayEnvelopeScopeValidationAndNilGuards(t *testing.T) {
 				ov: engine.Overlay{
 					APIVersion: engine.APIVersionV1, Kind: "NotOverlay",
 					Metadata: engine.Metadata{ID: "o1", Version: "1.0.0"},
-					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{Tenant: "acme"}, Changes: json.RawMessage(`{"a":1}`)},
+					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{"tenant": "acme"}, Changes: json.RawMessage(`{"a":1}`)},
 				},
 				code: engine.CodeOverlayInvalid,
 			},
@@ -724,7 +734,7 @@ func TestOverlayEnvelopeScopeValidationAndNilGuards(t *testing.T) {
 				ov: engine.Overlay{
 					APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
 					Metadata: engine.Metadata{ID: "o1", Version: "latest"},
-					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{Tenant: "acme"}, Changes: json.RawMessage(`{"a":1}`)},
+					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{"tenant": "acme"}, Changes: json.RawMessage(`{"a":1}`)},
 				},
 				code: engine.CodeOverlayInvalid,
 			},
@@ -738,20 +748,29 @@ func TestOverlayEnvelopeScopeValidationAndNilGuards(t *testing.T) {
 				code: engine.CodeOverlayInvalid,
 			},
 			{
-				name: "whitespace-only tenant with valid environment",
+				name: "whitespace-only value with valid peer label",
 				ov: engine.Overlay{
 					APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
 					Metadata: engine.Metadata{ID: "o1", Version: "1.0.0"},
-					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{Tenant: "   ", Environment: "prod"}, Changes: json.RawMessage(`{"a":1}`)},
+					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{"tenant": "   ", "environment": "prod"}, Changes: json.RawMessage(`{"a":1}`)},
 				},
 				code: engine.CodeOverlayInvalid,
 			},
 			{
-				name: "padded environment",
+				name: "padded scope value",
 				ov: engine.Overlay{
 					APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
 					Metadata: engine.Metadata{ID: "o1", Version: "1.0.0"},
-					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{Environment: " prod "}, Changes: json.RawMessage(`{"a":1}`)},
+					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{"environment": " prod "}, Changes: json.RawMessage(`{"a":1}`)},
+				},
+				code: engine.CodeOverlayInvalid,
+			},
+			{
+				name: "invalid scope key with slash",
+				ov: engine.Overlay{
+					APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
+					Metadata: engine.Metadata{ID: "o1", Version: "1.0.0"},
+					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{"bad/key": "prod"}, Changes: json.RawMessage(`{"a":1}`)},
 				},
 				code: engine.CodeOverlayInvalid,
 			},
@@ -760,7 +779,7 @@ func TestOverlayEnvelopeScopeValidationAndNilGuards(t *testing.T) {
 				ov: engine.Overlay{
 					APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
 					Metadata: engine.Metadata{ID: "o1", Version: "1.0.0"},
-					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{Tenant: "acme"}, Changes: json.RawMessage(`[1,2]`)},
+					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{"tenant": "acme"}, Changes: json.RawMessage(`[1,2]`)},
 				},
 				code: engine.CodeOverlayInvalid,
 			},
@@ -769,7 +788,7 @@ func TestOverlayEnvelopeScopeValidationAndNilGuards(t *testing.T) {
 				ov: engine.Overlay{
 					APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
 					Metadata: engine.Metadata{ID: "o1", Version: "1.0.0"},
-					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{Tenant: "acme"}, Changes: json.RawMessage(`{}`)},
+					Spec:     engine.OverlaySpec{Target: target, Scope: engine.Scope{"tenant": "acme"}, Changes: json.RawMessage(`{}`)},
 				},
 				code: engine.CodeOverlayEmptyChanges,
 			},
@@ -869,10 +888,10 @@ func TestErrorFormattingAndDecodeEdgeCases(t *testing.T) {
 	}
 	_, _ = store.Put(def)
 	resolver := engine.NewResolver(reg, store)
-	_, err := resolver.Resolve(def.Ref(), engine.Scope{Tenant: "t"}, []engine.Overlay{{
+	_, err := resolver.Resolve(def.Ref(), engine.Scope{"tenant": "t"}, []engine.Overlay{{
 		APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
 		Metadata: engine.Metadata{ID: "ov", Version: "1.0.0"},
-		Spec:     engine.OverlaySpec{Target: def.Ref(), Scope: engine.Scope{Tenant: "t"}, Changes: json.RawMessage(`{"target":"scalar"}`)},
+		Spec:     engine.OverlaySpec{Target: def.Ref(), Scope: engine.Scope{"tenant": "t"}, Changes: json.RawMessage(`{"target":"scalar"}`)},
 	}})
 	if !engine.HasCode(err, engine.CodeOverlayTypeMismatch) {
 		t.Fatalf("expected %s for non-scalar base target, got %v", engine.CodeOverlayTypeMismatch, err)

@@ -404,11 +404,11 @@ func TestParameterizedProvenanceAndPacklessCustomKind(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "ent-quota", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  engine.Reference{Kind: "tenant_quotas", ID: "default_quotas", Version: "1.0.0"},
-			Scope:   engine.Scope{Tenant: "enterprise"},
+			Scope:   engine.Scope{"tenant": "enterprise"},
 			Changes: json.RawMessage(`{"daily_cap": 1000}`),
 		},
 	}
-	entGraph, err := resolver.Resolve(root, engine.Scope{Tenant: "enterprise"}, []engine.Overlay{ov})
+	entGraph, err := resolver.Resolve(root, engine.Scope{"tenant": "enterprise"}, []engine.Overlay{ov})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +420,7 @@ func TestParameterizedProvenanceAndPacklessCustomKind(t *testing.T) {
 		t.Fatalf("expected allow on enterprise quota 1000, got %+v", entRes)
 	}
 	prov := entRes.ParameterProvenance["/spec/daily_cap"]
-	if prov.Source != engine.ProvenanceSourceOverlay || prov.Tenant != "enterprise" || prov.Overlay != "ent-quota@1.0.0" {
+	if prov.Source != engine.ProvenanceSourceOverlay || prov.Scope["tenant"] != "enterprise" || prov.Overlay != "ent-quota@1.0.0" {
 		t.Fatalf("unexpected overlay provenance: %+v", prov)
 	}
 	if entRes.Trace[0].Conditions[0].ParamSource == nil || entRes.Trace[0].Conditions[0].ParamSource.Source != engine.ProvenanceSourceOverlay {

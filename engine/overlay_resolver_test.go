@@ -36,7 +36,7 @@ func setupStatusMappingFixture(t *testing.T) (*engine.KindRegistry, *engine.Defi
 func TestOverlayRestrictions(t *testing.T) {
 	reg, store, root := setupStatusMappingFixture(t)
 	resolver := engine.NewResolver(reg, store)
-	scope := engine.Scope{Tenant: "acme"}
+	scope := engine.Scope{"tenant": "acme"}
 
 	cases := []struct {
 		name     string
@@ -76,7 +76,7 @@ func TestOverlayRestrictions(t *testing.T) {
 				Metadata: engine.Metadata{ID: "ov3", Version: "1.0.0"},
 				Spec: engine.OverlaySpec{
 					Target:  root,
-					Scope:   engine.Scope{Tenant: "other_tenant"},
+					Scope:   engine.Scope{"tenant": "other_tenant"},
 					Changes: json.RawMessage(`{"mapping":{"X":"y"}}`),
 				},
 			},
@@ -201,7 +201,7 @@ func TestReplaceScalarAndMapReplaceOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	resolver := engine.NewResolver(reg, store)
-	scope := engine.Scope{Tenant: "ent"}
+	scope := engine.Scope{"tenant": "ent"}
 
 	// Exceeding max rejected
 	_, err := resolver.Resolve(def.Ref(), scope, []engine.Overlay{{
@@ -241,7 +241,7 @@ func TestReplaceScalarAndMapReplaceOnly(t *testing.T) {
 func TestNoOpOverrideAndRFC6901EscapingAndDeterminism(t *testing.T) {
 	reg, store, root := setupStatusMappingFixture(t)
 	resolver := engine.NewResolver(reg, store)
-	scope := engine.Scope{Tenant: "acme"}
+	scope := engine.Scope{"tenant": "acme"}
 
 	// COMPLETE is already "completed" (no-op); A/B~C tests RFC 6901 pointer escaping.
 	ov := engine.Overlay{

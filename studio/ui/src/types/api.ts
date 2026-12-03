@@ -10,10 +10,7 @@ export interface Reference {
   version: string;
 }
 
-export interface Scope {
-  tenant?: string;
-  environment?: string;
-}
+export type Scope = Record<string, string>;
 
 export interface ReferenceRule {
   path: string;
@@ -122,8 +119,7 @@ export interface Provenance {
   source: "base" | "overlay";
   definition?: string;
   overlay?: string;
-  tenant?: string;
-  environment?: string;
+  scope?: Scope;
 }
 
 export interface ResolvedDefinition {

@@ -109,7 +109,7 @@ func setupMultiTargetFixture(t *testing.T) (*engine.KindRegistry, *engine.Defini
 func TestMultiTargetOverlaysAndSameTargetStackingRejection(t *testing.T) {
 	reg, store, gwRef, limRef, lblRef := setupMultiTargetFixture(t)
 	resolver := engine.NewResolver(reg, store)
-	scope := engine.Scope{Tenant: "pro"}
+	scope := engine.Scope{"tenant": "pro"}
 
 	ovLim := engine.Overlay{
 		APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
@@ -168,7 +168,7 @@ func TestMultiTargetOverlaysAndSameTargetStackingRejection(t *testing.T) {
 func TestDiffGraphsAndDefinitions(t *testing.T) {
 	reg, store, gwRef, limRef, lblRef := setupMultiTargetFixture(t)
 	resolver := engine.NewResolver(reg, store)
-	scope := engine.Scope{Tenant: "pro"}
+	scope := engine.Scope{"tenant": "pro"}
 
 	baseGraph, err := resolver.Resolve(gwRef, engine.Scope{}, nil)
 	if err != nil {

@@ -11,7 +11,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Pack-driven Kind registration** (`KindRegistry`): JSON Schema (Draft 2020-12) compilation, external `$ref` blocking, reference rules, override policies, and multi-version Kind coexistence.
 - **Immutable Definition snapshots** (`DefinitionStore`): Exact `kind/id@version` identity, canonical SHA-256 content hash, and required explicit Kind schema version pinning (`metadata.kindVersion`).
 - **Typed References & Dependency Graph** (`BuildGraph`): Exact version reference validation, cycle detection with cycle path reporting, and deterministic topological dependency order.
-- **Constrained Per-Target Overlay Composition** (`Resolver`): Explicit tenant/environment overlays (at most 1 overlay per target definition; zero stacking), declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`) with `min`/`max` bounds, atomic failure, and final schema + reference + constraint validation.
+- **Constrained Per-Target Overlay Composition** (`Resolver`): Explicit scope-labeled overlays (`key=value` dimensions such as `tenant`, `environment`, `region`, `plan`; at most 1 overlay per target definition; zero stacking), declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`) with `min`/`max` bounds, atomic failure, and final schema + reference + constraint validation.
 - **Declarative Semantic Constraints** (`Kind.Spec.Constraints`): Domain-agnostic `sum-equals` (exact `big.Rat`), `unique-by`, and cross-definition `ref-member-of` rules.
 - **Effective Provenance & Deterministic `diff`** (`BuildProvenance`, `DiffGraphs`): Canonical per-definition RFC 6901 JSON Pointer provenance inside `ResolvedDefinition.Provenance`, plus deterministic structural and provenance diffing across versions or tenant overlays.
 - **Explicit Version Migration** (`migrate/` + `orphyl migrate`): Declarative Kind version upgrades (`rename-field`, `set-default`, `remove-field`, `map-value`) generating new immutable snapshots, overlay compatibility checks, and downstream dependent impact lists without mutating existing graphs.
@@ -36,11 +36,11 @@ go run ./cmd/orphyl validate --pack ./packs/media
 # Inspect deterministic dependency graph
 go run ./cmd/orphyl graph --pack ./packs/media --root view/delivery_overview@1.0.0
 
-# Resolve status_mapping with explicit Acme tenant overlay
+# Resolve status_mapping with explicit Acme scope overlay (--scope key=value is repeatable; --tenant/--env also work as shorthand)
 go run ./cmd/orphyl resolve \
   --pack ./packs/media \
   --root status_mapping/delivery_status@1.0.0 \
-  --tenant acme \
+  --scope tenant=acme \
   --overlay ./packs/media/overlays/acme_delivery_status.json
 
 # Validate and resolve a second unrelated pack (service_policy)
@@ -48,7 +48,7 @@ go run ./cmd/orphyl validate --pack ./packs/service_policy
 go run ./cmd/orphyl resolve \
   --pack ./packs/service_policy \
   --root service_endpoint/billing_api@1.0.0 \
-  --tenant enterprise \
+  --scope tenant=enterprise \
   --overlay ./packs/service_policy/overlays/enterprise_retry.json
 
 # Validate, resolve multi-target overlays, and diff (traffic_routing pack)

@@ -181,19 +181,28 @@ type OverlaySpec struct {
 	Changes json.RawMessage `json:"changes"`
 }
 
-// Scope identifies the tenant/environment an overlay applies to.
-type Scope struct {
-	Tenant      string `json:"tenant,omitempty"`
-	Environment string `json:"environment,omitempty"`
+// Scope identifies arbitrary key-value targeting dimensions (for example,
+// {"tenant": "acme", "environment": "prod"} or {"region": "eu", "plan": "pro"}).
+type Scope map[string]string
+
+// Clone returns an independent copy of s (or nil if s is empty).
+func (s Scope) Clone() Scope {
+	if len(s) == 0 {
+		return nil
+	}
+	cp := make(Scope, len(s))
+	for k, v := range s {
+		cp[k] = v
+	}
+	return cp
 }
 
 // Provenance attributes an effective value path to either base or an overlay.
 type Provenance struct {
-	Source      string `json:"source"`
-	Definition  string `json:"definition,omitempty"`
-	Overlay     string `json:"overlay,omitempty"`
-	Tenant      string `json:"tenant,omitempty"`
-	Environment string `json:"environment,omitempty"`
+	Source     string `json:"source"`
+	Definition string `json:"definition,omitempty"`
+	Overlay    string `json:"overlay,omitempty"`
+	Scope      Scope  `json:"scope,omitempty"`
 }
 
 // ResolvedDefinition holds the effective Definition and its effective-value provenance.

@@ -128,7 +128,7 @@ func TestStudioEmbeddedUIAndWorkspaceEndpoints(t *testing.T) {
 	// Resolve + Diff with multi-target overlays
 	resRec := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
 		Root:        "gateway_route/api_gateway@1.0.0",
-		Scope:       engine.Scope{Tenant: "beta"},
+		Scope:       engine.Scope{"tenant": "beta"},
 		OverlayKeys: []string{"Overlay/beta-canary@1.0.0", "Overlay/beta-rate-limit@1.0.0"},
 	})
 	if resRec.Code != http.StatusOK {
@@ -145,7 +145,7 @@ func TestStudioEmbeddedUIAndWorkspaceEndpoints(t *testing.T) {
 	// Stacking rejection
 	stackRec := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
 		Root:        "gateway_route/api_gateway@1.0.0",
-		Scope:       engine.Scope{Tenant: "beta"},
+		Scope:       engine.Scope{"tenant": "beta"},
 		OverlayKeys: []string{"Overlay/beta-canary@1.0.0", "Overlay/beta-canary@1.0.0"},
 	})
 	if stackRec.Code != http.StatusBadRequest || !strings.Contains(stackRec.Body.String(), engine.CodeOverlayStackingNotSupported) {
@@ -229,14 +229,14 @@ func TestStudioAuthorDefinitionAndOverlayWorkflow(t *testing.T) {
 		t.Fatalf("expected 409 DEF_ALREADY_EXISTS, got %d %s", dupRec.Code, dupRec.Body.String())
 	}
 
-	// Bounded Overlay dry-run & save
+	// Bounded Overlay dry-run & save (with custom non-tenant scope dimensions: region + plan)
 	goodOv := engine.Overlay{
 		APIVersion: engine.APIVersionV1,
 		Kind:       engine.OverlayType,
 		Metadata:   engine.Metadata{ID: "studio-tp-ov", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  engine.Reference{Kind: "traffic_policy", ID: "studio_tp", Version: "1.0.0"},
-			Scope:   engine.Scope{Tenant: "acme"},
+			Scope:   engine.Scope{"region": "eu", "plan": "pro"},
 			Changes: json.RawMessage(`{"weights": {"v1": 50, "v2": 50}}`),
 		},
 	}
@@ -251,7 +251,8 @@ func TestStudioAuthorDefinitionAndOverlayWorkflow(t *testing.T) {
 	if err := json.Unmarshal(ovDry.Body.Bytes(), &ovResp); err != nil {
 		t.Fatal(err)
 	}
-	if len(ovResp.FieldChanges) != 2 || ovResp.Provenance["/spec/weights/v1"].Source != engine.ProvenanceSourceOverlay {
+	if len(ovResp.FieldChanges) != 2 || ovResp.Provenance["/spec/weights/v1"].Source != engine.ProvenanceSourceOverlay ||
+		ovResp.Provenance["/spec/weights/v1"].Scope["region"] != "eu" || ovResp.Provenance["/spec/weights/v1"].Scope["plan"] != "pro" {
 		t.Fatalf("unexpected overlay dry-run response: %+v", ovResp)
 	}
 
@@ -281,7 +282,7 @@ func TestStudioMigrationDryRunApplyAndConcurrency(t *testing.T) {
 		Metadata:   engine.Metadata{ID: "aggressive-retry", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  engine.Reference{Kind: "retry_policy", ID: "standard_retry", Version: "1.0.0"},
-			Scope:   engine.Scope{Tenant: "aggressive"},
+			Scope:   engine.Scope{"tenant": "aggressive"},
 			Changes: json.RawMessage(`{"max_attempts": 8}`),
 		},
 	}
@@ -348,7 +349,7 @@ func TestStudioMigrationDryRunApplyAndConcurrency(t *testing.T) {
 			}
 			r2 := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
 				Root:        "retry_policy/standard_retry@2.0.0",
-				Scope:       engine.Scope{Tenant: "enterprise"},
+				Scope:       engine.Scope{"tenant": "enterprise"},
 				OverlayKeys: []string{"Overlay/enterprise-retry@2.0.0"},
 			})
 			if r2.Code != http.StatusOK {
@@ -385,7 +386,7 @@ func TestStudioDecisionEvaluateEndpoint(t *testing.T) {
 	// Enterprise overlay -> approve with overlay provenance
 	entRec := doJSON(t, h, http.MethodPost, "/api/v1/decisions/evaluate", studio.DecisionEvaluateRequest{
 		Root:        "decision_table/request_triage@1.0.0",
-		Scope:       engine.Scope{Tenant: "enterprise"},
+		Scope:       engine.Scope{"tenant": "enterprise"},
 		OverlayKeys: []string{"Overlay/enterprise-limits@1.0.0"},
 		Input:       json.RawMessage(`{"amount": 2500, "risk_score": 40, "region": "us", "verified": true}`),
 	})

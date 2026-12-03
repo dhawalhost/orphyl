@@ -29,14 +29,23 @@ func ValidateOverlayEnvelope(ov Overlay) error {
 	if err := ov.Spec.Target.Validate(artifact, "/spec/target"); err != nil {
 		return err
 	}
-	if ov.Spec.Scope.Tenant != "" && strings.TrimSpace(ov.Spec.Scope.Tenant) != ov.Spec.Scope.Tenant {
-		return newError(CodeOverlayInvalid, artifact, "/spec/scope/tenant", "overlay scope tenant must not be whitespace-only or have leading/trailing whitespace")
+	if len(ov.Spec.Scope) == 0 {
+		return newError(CodeOverlayInvalid, artifact, "/spec/scope", "overlay scope must specify at least one dimension key/value")
 	}
-	if ov.Spec.Scope.Environment != "" && strings.TrimSpace(ov.Spec.Scope.Environment) != ov.Spec.Scope.Environment {
-		return newError(CodeOverlayInvalid, artifact, "/spec/scope/environment", "overlay scope environment must not be whitespace-only or have leading/trailing whitespace")
+	scopeKeys := make([]string, 0, len(ov.Spec.Scope))
+	for k := range ov.Spec.Scope {
+		scopeKeys = append(scopeKeys, k)
 	}
-	if strings.TrimSpace(ov.Spec.Scope.Tenant) == "" && strings.TrimSpace(ov.Spec.Scope.Environment) == "" {
-		return newError(CodeOverlayInvalid, artifact, "/spec/scope", "overlay scope must specify tenant or environment")
+	sort.Strings(scopeKeys)
+	for _, k := range scopeKeys {
+		scopePtr := JoinPointer("/spec/scope", k)
+		if err := validateIdentifier(k, "overlay scope key", CodeOverlayInvalid, artifact, scopePtr); err != nil {
+			return err
+		}
+		val := ov.Spec.Scope[k]
+		if strings.TrimSpace(val) == "" || strings.TrimSpace(val) != val {
+			return newError(CodeOverlayInvalid, artifact, scopePtr, fmt.Sprintf("overlay scope value for %q must be non-empty without leading/trailing whitespace", k))
+		}
 	}
 	changesMap, err := DecodeJSONObject(ov.Spec.Changes)
 	if err != nil {
@@ -69,21 +78,21 @@ func ApplyOverlay(kind Kind, compiled *CompiledSchema, base Snapshot, scope Scop
 		)
 	}
 
-	if ov.Spec.Scope.Tenant != "" && ov.Spec.Scope.Tenant != scope.Tenant {
-		return nil, nil, newError(
-			CodeOverlayScopeMismatch,
-			ovArtifact,
-			"/spec/scope/tenant",
-			fmt.Sprintf("overlay requires tenant %q, got %q", ov.Spec.Scope.Tenant, scope.Tenant),
-		)
+	scopeKeys := make([]string, 0, len(ov.Spec.Scope))
+	for k := range ov.Spec.Scope {
+		scopeKeys = append(scopeKeys, k)
 	}
-	if ov.Spec.Scope.Environment != "" && ov.Spec.Scope.Environment != scope.Environment {
-		return nil, nil, newError(
-			CodeOverlayScopeMismatch,
-			ovArtifact,
-			"/spec/scope/environment",
-			fmt.Sprintf("overlay requires environment %q, got %q", ov.Spec.Scope.Environment, scope.Environment),
-		)
+	sort.Strings(scopeKeys)
+	for _, k := range scopeKeys {
+		expected := ov.Spec.Scope[k]
+		if scope[k] != expected {
+			return nil, nil, newError(
+				CodeOverlayScopeMismatch,
+				ovArtifact,
+				JoinPointer("/spec/scope", k),
+				fmt.Sprintf("overlay requires scope %s=%q, got %q", k, expected, scope[k]),
+			)
+		}
 	}
 
 	rulesByPath := make(map[string]OverrideRule, len(kind.Spec.Overrides))

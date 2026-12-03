@@ -17,7 +17,7 @@ func TestResolveEndpointConfigScenarios(t *testing.T) {
 	retryRef := engine.Reference{Kind: "retry_policy", ID: "standard_retry", Version: "1.0.0"}
 
 	t.Run("base resolution without overlay", func(t *testing.T) {
-		cfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{Tenant: "standard"}, nil)
+		cfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{"tenant": "standard"}, nil)
 		if err != nil {
 			t.Fatalf("ResolveEndpointConfig: %v", err)
 		}
@@ -36,11 +36,11 @@ func TestResolveEndpointConfigScenarios(t *testing.T) {
 			Metadata:   engine.Metadata{ID: "enterprise-retry", Version: "1.0.0"},
 			Spec: engine.OverlaySpec{
 				Target:  retryRef,
-				Scope:   engine.Scope{Tenant: "enterprise"},
+				Scope:   engine.Scope{"tenant": "enterprise"},
 				Changes: json.RawMessage(`{"max_attempts": 5, "strategy": "exponential"}`),
 			},
 		}
-		cfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{Tenant: "enterprise"}, &ov)
+		cfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{"tenant": "enterprise"}, &ov)
 		if err != nil {
 			t.Fatalf("ResolveEndpointConfig: %v", err)
 		}
@@ -49,7 +49,7 @@ func TestResolveEndpointConfigScenarios(t *testing.T) {
 		}
 		if cfg.MaxAttemptsSource.Source != engine.ProvenanceSourceOverlay ||
 			cfg.MaxAttemptsSource.Overlay != "enterprise-retry@1.0.0" ||
-			cfg.MaxAttemptsSource.Tenant != "enterprise" {
+			cfg.MaxAttemptsSource.Scope["tenant"] != "enterprise" {
 			t.Fatalf("unexpected max_attempts provenance: %+v", cfg.MaxAttemptsSource)
 		}
 		if cfg.StrategySource.Source != engine.ProvenanceSourceOverlay {
@@ -64,16 +64,16 @@ func TestResolveEndpointConfigScenarios(t *testing.T) {
 			Metadata:   engine.Metadata{ID: "bad-retry", Version: "1.0.0"},
 			Spec: engine.OverlaySpec{
 				Target:  retryRef,
-				Scope:   engine.Scope{Tenant: "enterprise"},
+				Scope:   engine.Scope{"tenant": "enterprise"},
 				Changes: json.RawMessage(`{"max_attempts": 99}`),
 			},
 		}
-		if _, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{Tenant: "enterprise"}, &bad); !engine.HasCode(err, engine.CodeOverlayConstraintViolation) {
+		if _, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{"tenant": "enterprise"}, &bad); !engine.HasCode(err, engine.CodeOverlayConstraintViolation) {
 			t.Fatalf("expected %s, got %v", engine.CodeOverlayConstraintViolation, err)
 		}
 
 		// Base remains untouched
-		cfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{Tenant: "standard"}, nil)
+		cfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{"tenant": "standard"}, nil)
 		if err != nil {
 			t.Fatalf("base re-resolve failed: %v", err)
 		}

@@ -182,7 +182,7 @@ func main() {
 	retryRef := engine.Reference{Kind: "retry_policy", ID: "standard_retry", Version: "1.0.0"}
 
 	// 1. Default tenant using base policy
-	baseCfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{Tenant: "standard"}, nil)
+	baseCfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{"tenant": "standard"}, nil)
 	if err != nil {
 		log.Fatalf("resolve standard: %v", err)
 	}
@@ -198,11 +198,11 @@ func main() {
 		Metadata:   engine.Metadata{ID: "enterprise-retry", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  retryRef,
-			Scope:   engine.Scope{Tenant: "enterprise"},
+			Scope:   engine.Scope{"tenant": "enterprise"},
 			Changes: json.RawMessage(`{"max_attempts": 5, "strategy": "exponential"}`),
 		},
 	}
-	entCfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{Tenant: "enterprise"}, &entOverlay)
+	entCfg, err := ResolveEndpointConfig(resolver, endpointRef, engine.Scope{"tenant": "enterprise"}, &entOverlay)
 	if err != nil {
 		log.Fatalf("resolve enterprise: %v", err)
 	}
@@ -220,11 +220,11 @@ func main() {
 		Metadata:   engine.Metadata{ID: "bad-retry", Version: "1.0.0"},
 		Spec: engine.OverlaySpec{
 			Target:  retryRef,
-			Scope:   engine.Scope{Tenant: "enterprise"},
+			Scope:   engine.Scope{"tenant": "enterprise"},
 			Changes: json.RawMessage(`{"max_attempts": 99}`),
 		},
 	}
-	_, err = ResolveEndpointConfig(resolver, endpointRef, engine.Scope{Tenant: "enterprise"}, &badOverlay)
+	_, err = ResolveEndpointConfig(resolver, endpointRef, engine.Scope{"tenant": "enterprise"}, &badOverlay)
 	if engine.HasCode(err, engine.CodeOverlayConstraintViolation) {
 		var engErr *engine.Error
 		errors.As(err, &engErr)

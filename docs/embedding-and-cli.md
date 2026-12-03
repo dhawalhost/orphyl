@@ -55,7 +55,7 @@ func main() {
 	resolver := engine.NewResolver(lp.Registry, lp.Store)
 	resolved, err := resolver.Resolve(
 		root,
-		engine.Scope{Tenant: "acme"},
+		engine.Scope{"tenant": "acme"},
 		[]engine.Overlay{ov},
 	)
 	if err != nil {
@@ -90,7 +90,7 @@ func main() {
 
 When integrating Orphyl into an application, the host owns:
 - **Storage & Lifecycle:** Persisting packs/definitions/overlays and deciding which version is active for a given environment or request.
-- **Auth & Tenant Scoping:** Authenticating callers and constructing trusted `engine.Scope{Tenant, Environment}`.
+- **Auth & Scoping:** Authenticating callers and constructing trusted `engine.Scope` key-value labels (e.g., `engine.Scope{"tenant": "acme", "environment": "prod"}` or `engine.Scope{"region": "eu", "plan": "pro"}`).
 - **Overlay Selection:** Deciding which explicit `engine.Overlay` (at most 1 in v0) applies to a `Resolve` call.
 - **Caching & Runtime Execution:** Caching `ResolvedGraph` outputs if desired and executing domain behavior (queries, status mapping, model training, UI rendering).
 
@@ -167,17 +167,17 @@ Example output:
 ---
 
 ### `resolve`
-Resolves `--root` and all transitive dependencies for optional `--tenant`, `--env`, and one or more explicit `--overlay` JSON files (repeatable; at most 1 overlay per target definition).
+Resolves `--root` and all transitive dependencies for optional repeatable `--scope key=value` labels (plus `--tenant` and `--env` shorthands) and one or more explicit `--overlay` JSON files (repeatable; at most 1 overlay per target definition).
 
 ```bash
 # Base resolution (no overlay)
 go run ./cmd/orphyl resolve --pack ./packs/service_policy --root service_endpoint/billing_api@1.0.0
 
-# Tenant overlay resolution on a transitive dependency (service_policy pack)
+# Scope overlay resolution on a transitive dependency (service_policy pack)
 go run ./cmd/orphyl resolve \
   --pack ./packs/service_policy \
   --root service_endpoint/billing_api@1.0.0 \
-  --tenant enterprise \
+  --scope tenant=enterprise \
   --overlay ./packs/service_policy/overlays/enterprise_retry.json
 
 # Multi-target overlay resolution across distinct nodes (traffic_routing pack)
@@ -238,7 +238,7 @@ go run ./cmd/orphyl studio --pack ./packs/service_policy --addr 127.0.0.1:8080 -
 ---
 
 ### `evaluate`
-Resolves a `decision_table` Definition (including referenced parameter snapshots and optional explicit tenant/env `--overlay` files) and evaluates it deterministically against `--input` JSON (or stdin `-`)—returning the matched output plus parameter `Provenance` and leaf condition traces. Pass `--validate-only` to verify table structure and `param` pointers statically without runtime input.
+Resolves a `decision_table` Definition (including referenced parameter snapshots and optional explicit `--scope key=value` / `--tenant` / `--env` `--overlay` files) and evaluates it deterministically against `--input` JSON (or stdin `-`)—returning the matched output plus parameter `Provenance` and leaf condition traces. Pass `--validate-only` to verify table structure and `param` pointers statically without runtime input.
 
 ```bash
 # Base parameter thresholds (falls back to manual_review)
@@ -247,11 +247,11 @@ printf '{"amount":2500,"risk_score":40,"region":"us","verified":true}' | go run 
   --root decision_table/request_triage@1.0.0 \
   --input -
 
-# Enterprise tenant overlay (approves with overlay parameter provenance)
+# Enterprise scope overlay (approves with overlay parameter provenance)
 printf '{"amount":2500,"risk_score":40,"region":"us","verified":true}' | go run ./cmd/orphyl evaluate \
   --pack ./packs/decisions \
   --root decision_table/request_triage@1.0.0 \
-  --tenant enterprise \
+  --scope tenant=enterprise \
   --overlay ./packs/decisions/overlays/enterprise_limits.json \
   --input -
 ```
