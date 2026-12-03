@@ -1,0 +1,138 @@
+package integration_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const modulePath = "github.com/dhawalhost/orphyl"
+
+type goPackage struct {
+	ImportPath   string   `json:"ImportPath"`
+	Imports      []string `json:"Imports"`
+	TestImports  []string `json:"TestImports"`
+	XTestImports []string `json:"XTestImports"`
+}
+
+func listPackages(t *testing.T, patterns ...string) []goPackage {
+	t.Helper()
+	args := append([]string{"list", "-json"}, patterns...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = filepath.Clean("../..")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go %s failed: %v\n%s", strings.Join(args, " "), err, string(out))
+	}
+
+	var pkgs []goPackage
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var pkg goPackage
+		if err := dec.Decode(&pkg); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			t.Fatalf("decode go list output: %v", err)
+		}
+		pkgs = append(pkgs, pkg)
+	}
+	return pkgs
+}
+
+func isStdlib(imp string) bool {
+	first := strings.SplitN(imp, "/", 2)[0]
+	return !strings.Contains(first, ".")
+}
+
+func isWithinPrefix(imp, prefix string) bool {
+	return imp == prefix || strings.HasPrefix(imp, prefix+"/")
+}
+
+func allImports(p goPackage) []string {
+	total := len(p.Imports) + len(p.TestImports) + len(p.XTestImports)
+	out := make([]string, 0, total)
+	out = append(out, p.Imports...)
+	out = append(out, p.TestImports...)
+	out = append(out, p.XTestImports...)
+	return out
+}
+
+func TestEngineArchitectureBoundaries(t *testing.T) {
+	pkgs := listPackages(t, "./engine/...")
+	if len(pkgs) == 0 {
+		t.Fatal("expected at least one package under ./engine/...")
+	}
+
+	approvedThirdParty := []string{
+		"github.com/santhosh-tekuri/jsonschema/v6",
+	}
+	forbiddenPurity := []string{
+		"os",
+		"net",
+		"time",
+		"math/rand",
+		"crypto/rand",
+	}
+
+	for _, pkg := range pkgs {
+		for _, imp := range allImports(pkg) {
+			if isStdlib(imp) || isWithinPrefix(imp, modulePath+"/engine") {
+				continue
+			}
+			allowedExternal := false
+			for _, prefix := range approvedThirdParty {
+				if isWithinPrefix(imp, prefix) {
+					allowedExternal = true
+					break
+				}
+			}
+			if allowedExternal {
+				continue
+			}
+
+			if isWithinPrefix(imp, modulePath) {
+				t.Errorf("Core boundary violation: %s imports forbidden sibling/platform package %q (only %s/engine and its subpackages are permitted)", pkg.ImportPath, imp, modulePath)
+			} else {
+				t.Errorf("Core dependency violation: %s imports unapproved third-party package %q", pkg.ImportPath, imp)
+			}
+		}
+
+		for _, imp := range pkg.Imports {
+			for _, forbidden := range forbiddenPurity {
+				if isWithinPrefix(imp, forbidden) {
+					t.Errorf("Core purity violation: %s imports forbidden I/O/clock/randomness package %q in production code", pkg.ImportPath, imp)
+				}
+			}
+		}
+	}
+}
+
+func TestLayer0PackagesDoNotImportPlatformModules(t *testing.T) {
+	pkgs := listPackages(t, "./pack/...", "./migrate/...")
+	if len(pkgs) == 0 {
+		t.Fatal("expected packages under ./pack/... and ./migrate/...")
+	}
+
+	for _, pkg := range pkgs {
+		ownRoot := modulePath + "/migrate"
+		if isWithinPrefix(pkg.ImportPath, modulePath+"/pack") {
+			ownRoot = modulePath + "/pack"
+		}
+
+		for _, imp := range allImports(pkg) {
+			if !isWithinPrefix(imp, modulePath) {
+				continue
+			}
+			if isWithinPrefix(imp, modulePath+"/engine") || isWithinPrefix(imp, ownRoot) {
+				continue
+			}
+			t.Errorf("Layer 0 boundary violation: %s imports forbidden package %q (only %s/engine/* and %s/* are permitted)", pkg.ImportPath, imp, modulePath, ownRoot)
+		}
+	}
+}
