@@ -11,11 +11,14 @@ Orphyl Core is intentionally **self-contained and embeddable**: any Go applicati
 ```mermaid
 flowchart TB
     Host["Host Application / CLI (cmd/orphyl or embedding Go app)<br/>Persistence, auth, tenant scoping, overlay selection, runtime execution, UI, side effects"]
+    Migrate["Migration Layer (migrate/)<br/>Declarative Kind-to-Kind upgrades, overlay retargeting, dependent impact scan"]
     Pack["Pack Layer (pack/, packs/)<br/>Filesystem pack loading, domain Kinds, schemas, ref rules, override rules, base definitions"]
-    Core["Orphyl Core Engine (engine/)<br/>Domain-agnostic KindRegistry, DefinitionStore, BuildGraph, Overlay, Resolver, Provenance"]
+    Core["Orphyl Core Engine (engine/)<br/>Domain-agnostic KindRegistry, DefinitionStore, BuildGraph, Overlay, Resolver, Provenance, Diff"]
 
     Host -->|"loads packs & selects root + scope + overlay"| Pack
-    Host -->|"calls pure Resolve / BuildGraph API"| Core
+    Host -->|"runs explicit version upgrades"| Migrate
+    Host -->|"calls pure Resolve / BuildGraph / Diff API"| Core
+    Migrate -->|"validates against Kinds, diffs, dry-runs overlays"| Core
     Pack -->|"registers Kinds & stores immutable Definitions"| Core
 ```
 
@@ -48,9 +51,10 @@ flowchart TB
 | `engine/diff.go` | Deterministic structural and provenance diff (`DiffDefinitions`, `DiffResolvedDefinitions`, `DiffGraphs`) across definitions and resolved graphs |
 | `engine/resolver.go` | `Resolver.Resolve(root, scope, overlays)` orchestrating graph build, per-target overlay uniqueness, atomic overlay apply, post-overlay reference & constraint re-validation, and provenance assembly |
 | `pack/loader.go` | `LoadDir`, `LoadOverlayFile`, and `ValidatePack` for loading `kinds/`, `definitions/`, and optional `overlays/` from disk with strict single-JSON-value and `DisallowUnknownFields()` decoding |
-| `cmd/orphyl/main.go` | `orphyl` CLI (`validate`, `graph`, `resolve`, `diff`) outputting deterministic JSON and structured `*engine.Error` JSON on `stderr` |
+| `migrate/` | `ValidateMigration`, `Run`, `LoadFile`, `WriteResult` for explicit declarative `Kind@from -> Kind@to` upgrades, overlay compatibility reports, and downstream dependent impact scanning (strictly above `engine/`) |
+| `cmd/orphyl/main.go` | `orphyl` CLI (`validate`, `graph`, `resolve`, `diff`, `migrate`) outputting deterministic JSON and structured `*engine.Error` JSON on `stderr` |
 | `packs/media/` | First proof pack (`datadef`, `view`, `status_mapping`, Acme tenant overlay) |
-| `packs/service_policy/` | Second unrelated pack (`retry_policy`, `service_endpoint`, Enterprise retry overlay) proving zero domain code in `engine/` |
+| `packs/service_policy/` | Second unrelated pack (`retry_policy@1.0.0`, `retry_policy@2.0.0`, `service_endpoint`, Enterprise retry overlay, `1->2` migration) proving zero domain code in `engine/` |
 | `packs/traffic_routing/` | Generic weighted routing pack (`backend_pool`, `traffic_policy`, `rate_limit`, `gateway_route`, Beta overlays) exercising `unique-by`, `ref-member-of`, `sum-equals`, multi-target overlays, and `diff` |
 | `fixtures/`              | Valid and invalid standalone JSON fixtures for loader/engine tests                                                                                                                                                                               |
 | `tests/integration/`     | End-to-end tests (`media_pack_test.go`, `generality_test.go`)                                                                                                                                                                                    |

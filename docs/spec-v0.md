@@ -199,9 +199,26 @@ Registration rules (`KindRegistry.Register`):
 
 ---
 
-## 8. Error Code Reference
+## 8. Explicit Version Migration (`migrate/`)
 
-All 29 structured error codes defined in [engine/errors.go](../engine/errors.go):
+The `migrate` package provides declarative, deterministic upgrades from `fromKindVersion` to `toKindVersion` without mutating existing immutable snapshots or `engine/`:
+
+- **Envelope (`Migration`, `apiVersion: "config/v1"`, `kind: "Migration"`):** Declares `targetKind`, distinct exact `fromKindVersion` and `toKindVersion` (no `"latest"`, no reserved meta-kinds), and a non-empty ordered `steps` slice.
+- **Supported Step Operations (RFC 6901 non-root JSON Pointers, no `"*"` wildcard):**
+  - `rename-field` (`from`, `to` non-overlapping): moves value on Definitions and Overlays (pruning empty intermediate objects on sparse Overlays); fails with `MIGRATION_STEP_FAILED` if `to` already exists.
+  - `set-default` (`path`, `value`): sets missing field on Definitions (no-op if already set; skipped on sparse Overlays).
+  - `remove-field` (`path`): deletes field on Definitions if present; fails with `MIGRATION_STEP_FAILED` if an Overlay overrides the removed path.
+  - `map-value` (`path`, `mapping`): maps matched string values to replacement JSON values on both Definitions and Overlays.
+- **Validation & Safety Guarantees:**
+  - The new snapshot (`metadata.version = newVersion`, `metadata.kindVersion = toKindVersion`) must not match an existing snapshot (`MIGRATION_VERSION_CONFLICT`) and is validated against `toKind` JSON Schema, typed references, local constraints, and cross-definition `ref-member-of` constraints.
+  - Each explicit overlay targeting the source Definition is transformed, retargeted to `newRef`, and dry-run validated (`ApplyOverlay` + post-overlay `ValidateGraphConstraints`), reporting per-overlay pass/block status (`Compatible`).
+  - Downstream dependents pinning the source Definition are reported in deterministic sorted order for explicit adoption.
+
+---
+
+## 9. Error Code Reference
+
+All 29 structured error codes defined in [engine/errors.go](../engine/errors.go), plus 5 migration error codes defined in [migrate/types.go](../migrate/types.go) (returned via `*engine.Error`):
 
 ### Kind & Schema
 | Code | Trigger |
@@ -247,3 +264,12 @@ All 29 structured error codes defined in [engine/errors.go](../engine/errors.go)
 | `OVERLAY_EMPTY_CHANGES` | `spec.changes` or a nested change object/map is `{}` |
 | `OVERLAY_CONSTRAINT_VIOLATION` | Numeric `replace-scalar` value violates `OverrideRule.Min` or `OverrideRule.Max` |
 | `OVERLAY_TYPE_MISMATCH` | Scalar vs. object mismatch, nested object inside map entry, or non-numeric value for `min`/`max` constrained rule |
+
+### Migration (`migrate/`)
+| Code | Trigger |
+|---|---|
+| `MIGRATION_INVALID` | Malformed `Migration` envelope, `"latest"` or reserved Kind version, empty/duplicate overlay, or invalid step pointer/arguments |
+| `MIGRATION_UNSUPPORTED_OP` | Migration step `op` is not one of `rename-field`, `set-default`, `remove-field`, `map-value` |
+| `MIGRATION_TARGET_MISMATCH` | Target Definition's `kind` or `kindVersion` does not match `Migration` `targetKind` / `fromKindVersion` |
+| `MIGRATION_STEP_FAILED` | Runtime step failure (target path collision, non-string `map-value`, overlay touching removed field, or refusal to write partial incompatible output) |
+| `MIGRATION_VERSION_CONFLICT` | Target `newVersion` or `newOverlayVersion` equals source version or destination snapshot/file already exists |
