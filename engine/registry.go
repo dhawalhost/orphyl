@@ -2,7 +2,6 @@ package engine
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -206,6 +205,9 @@ func validateOverrideRule(artifact, pathPrefix string, rule OverrideRule) ([]str
 	if rule.AdditionalProperties && rule.Operation != OpMapEntryAddOrReplace {
 		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/additionalProperties", fmt.Sprintf("additionalProperties is only valid with %q", OpMapEntryAddOrReplace))
 	}
+	if rule.AllowObjectValues && rule.Operation != OpMapEntryAddOrReplace && rule.Operation != OpMapEntryReplace {
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/allowObjectValues", fmt.Sprintf("allowObjectValues is only valid with %q or %q", OpMapEntryAddOrReplace, OpMapEntryReplace))
+	}
 	return tokens, nil
 }
 
@@ -219,6 +221,11 @@ func validateConstraintRule(artifact, pathPrefix string, rule ConstraintRule, re
 	}
 	if len(tokens) == 0 {
 		return newError(CodeKindInvalid, artifact, pathPrefix+"/path", "constraint rule path cannot be root")
+	}
+	for i, tok := range tokens {
+		if tok == "@keys" && i != len(tokens)-1 {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/path", "\"@keys\" selector is only valid as the final pointer segment")
+		}
 	}
 
 	switch rule.Type {
@@ -244,6 +251,30 @@ func validateConstraintRule(artifact, pathPrefix string, rule ConstraintRule, re
 	case ConstraintJSONString:
 		if rule.RefPath != "" || rule.TargetPath != "" || string(rule.Target) != "" {
 			return newError(CodeKindInvalid, artifact, pathPrefix, "json-string does not accept ref_path, target_path, or target")
+		}
+		return nil
+
+	case ConstraintMemberOf:
+		if string(rule.Target) != "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/target", "member-of does not accept target")
+		}
+		if rule.RefPath != "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/ref_path", "member-of does not accept ref_path (use ref-member-of for cross-definition constraints)")
+		}
+		if strings.TrimSpace(rule.TargetPath) == "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "member-of requires target_path")
+		}
+		targetTokens, err := ParsePointer(rule.TargetPath)
+		if err != nil {
+			return wrapError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "invalid JSON pointer in constraint target_path", err)
+		}
+		if len(targetTokens) == 0 {
+			return newError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "constraint target_path cannot be root")
+		}
+		for i, tok := range targetTokens {
+			if tok == "@keys" && i != len(targetTokens)-1 {
+				return newError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "\"@keys\" selector is only valid as the final pointer segment")
+			}
 		}
 		return nil
 
@@ -278,6 +309,11 @@ func validateConstraintRule(artifact, pathPrefix string, rule ConstraintRule, re
 		}
 		if len(targetTokens) == 0 {
 			return newError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "constraint target_path cannot be root")
+		}
+		for i, tok := range targetTokens {
+			if tok == "@keys" && i != len(targetTokens)-1 {
+				return newError(CodeKindInvalid, artifact, pathPrefix+"/target_path", "\"@keys\" selector is only valid as the final pointer segment")
+			}
 		}
 		return nil
 
@@ -337,8 +373,18 @@ func (r *KindRegistry) RegisterValidator(kindID, version string, fn SpecValidato
 }
 
 // ValidateSpec runs any Go SpecValidator hooks registered for (kindID, version)
-// against specJSON in registration order.
+// against specJSON in registration order, stopping on first error.
 func (r *KindRegistry) ValidateSpec(kindID, version, artifact string, specJSON []byte) error {
+	errs := r.ValidateSpecAll(kindID, version, artifact, specJSON)
+	if len(errs) > 0 {
+		return errs[0]
+	}
+	return nil
+}
+
+// ValidateSpecAll runs all Go SpecValidator hooks registered for (kindID, version)
+// against specJSON and collects every returned error.
+func (r *KindRegistry) ValidateSpecAll(kindID, version, artifact string, specJSON []byte) []*Error {
 	if r == nil {
 		return nil
 	}
@@ -350,16 +396,13 @@ func (r *KindRegistry) ValidateSpec(kindID, version, artifact string, specJSON [
 	}
 	r.mu.RUnlock()
 
+	var errs []*Error
 	for _, fn := range validators {
 		if err := fn(artifact, specJSON); err != nil {
-			var engErr *Error
-			if errors.As(err, &engErr) {
-				return err
-			}
-			return wrapError(CodeConstraintViolation, artifact, "/spec", err.Error(), err)
+			errs = append(errs, asEngineErrors(err, CodeConstraintViolation, artifact, "/spec")...)
 		}
 	}
-	return nil
+	return errs
 }
 
 // Versions returns all registered versions for kindID in sorted deterministic order.

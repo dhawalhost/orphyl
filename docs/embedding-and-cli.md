@@ -131,7 +131,10 @@ _ = ev.RegisterOperator(decision.OperatorDef{
 _ = ev.RegisterFunc("tag_score", func(args []any) (any, error) {
 	return json.Number(strconv.Itoa(len(args[0].([]any)) * 10)), nil
 })
-res, err := ev.Evaluate(resolved, inputJSON)
+
+// Pre-compile once on reload/startup for microsecond hot-path evaluation over Go maps:
+compiled, err := ev.Compile(resolved)
+res, err := compiled.EvaluateMap(map[string]any{"email": "Alice@ACME.IO", "tags": []any{"a", "b"}})
 ```
 
 ---

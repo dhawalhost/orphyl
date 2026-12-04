@@ -3,6 +3,7 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Stable error codes for the Definition Graph Engine.
@@ -88,11 +89,76 @@ func wrapError(code, artifact, path, msg string, cause error) *Error {
 	}
 }
 
-// HasCode reports whether err or any wrapped error is an *Error with the given code.
+// HasCode reports whether err or any wrapped error (including any item in ValidationErrors)
+// is an *Error with the given code.
 func HasCode(err error, code string) bool {
+	var multi ValidationErrors
+	if errors.As(err, &multi) {
+		for _, item := range multi {
+			if item != nil && HasCode(item, code) {
+				return true
+			}
+		}
+		return false
+	}
 	var e *Error
 	if errors.As(err, &e) {
 		return e.Code == code
 	}
 	return false
+}
+
+// ValidationErrors bundles multiple structured *Error findings into a single Go error
+// compatible with errors.As, errors.Is, and HasCode.
+type ValidationErrors []*Error
+
+func (ve ValidationErrors) Error() string {
+	if len(ve) == 0 {
+		return ""
+	}
+	if len(ve) == 1 {
+		return ve[0].Error()
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d validation errors:", len(ve))
+	for _, err := range ve {
+		if err == nil {
+			continue
+		}
+		b.WriteString("\n- ")
+		b.WriteString(err.Error())
+	}
+	return b.String()
+}
+
+// Unwrap returns the underlying errors for Go standard library errors.As / errors.Is traversal.
+func (ve ValidationErrors) Unwrap() []error {
+	out := make([]error, 0, len(ve))
+	for _, err := range ve {
+		if err != nil {
+			out = append(out, err)
+		}
+	}
+	return out
+}
+
+func asEngineErrors(err error, fallbackCode, artifact, path string) []*Error {
+	if err == nil {
+		return nil
+	}
+	var multi ValidationErrors
+	if errors.As(err, &multi) {
+		out := make([]*Error, 0, len(multi))
+		for _, item := range multi {
+			if item != nil {
+				out = append(out, item)
+			}
+		}
+		return out
+	}
+	var single *Error
+	if errors.As(err, &single) {
+		return []*Error{single}
+	}
+	return []*Error{wrapError(fallbackCode, artifact, path, err.Error(), err)}
 }

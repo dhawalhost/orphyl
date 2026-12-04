@@ -118,6 +118,14 @@ func DecisionTableKind(opts KindOptions) engine.Kind {
 					},
 					map[string]any{
 						"type":     "object",
+						"required": []string{"expr"},
+						"properties": map[string]any{
+							"expr": map[string]any{"type": "string", "minLength": 1},
+						},
+						"additionalProperties": false,
+					},
+					map[string]any{
+						"type":     "object",
 						"required": []string{"field", "op", "value"},
 						"properties": map[string]any{
 							"field": map[string]any{"type": "string", "minLength": 1},

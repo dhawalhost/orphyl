@@ -833,3 +833,164 @@ func TestCustomDecisionOperatorsAndFunctions(t *testing.T) {
 		t.Fatalf("expected AllowCustomOperators schema put to succeed, got %v", err)
 	}
 }
+
+func TestConditionExprLeafAndCompiledTableHotPath(t *testing.T) {
+	ev := decision.NewEvaluator()
+	if err := ev.RegisterOperator(decision.OperatorDef{
+		Name: "email_domain",
+		Eval: func(actual, expected any) (bool, error) {
+			s, ok := actual.(string)
+			if !ok {
+				return false, fmt.Errorf("expected string")
+			}
+			return strings.HasSuffix(strings.ToLower(s), "@"+strings.ToLower(expected.(string))), nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := engine.NewKindRegistry()
+	if err := reg.Register(engine.Kind{
+		APIVersion: engine.APIVersionV1, Kind: engine.KindType,
+		Metadata: engine.Metadata{ID: "thresh", Version: "1.0.0"},
+		Spec: engine.KindSpec{
+			Schema: json.RawMessage(`{
+				"type": "object",
+				"required": ["cap", "special_name"],
+				"properties": {
+					"cap": {"type": "integer"},
+					"special_name": {"type": "string"}
+				}
+			}`),
+			Overrides: []engine.OverrideRule{{Path: "/cap", Operation: engine.OpReplaceScalar}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Register(decision.DecisionTableKind(decision.KindOptions{
+		KindID:          "hot_rules",
+		Version:         "1.0.0",
+		ParameterKind:   "thresh",
+		CustomOperators: []string{"email_domain"},
+	})); err != nil {
+		t.Fatal(err)
+	}
+
+	store := engine.NewDefinitionStore(reg)
+	paramDef := engine.Definition{
+		APIVersion: engine.APIVersionV1, Kind: "thresh",
+		Metadata: engine.Metadata{ID: "p1", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec:     json.RawMessage(`{"cap": 500, "special_name": "watermarkrequest"}`),
+	}
+	tableDef := engine.Definition{
+		APIVersion: engine.APIVersionV1, Kind: "hot_rules",
+		Metadata: engine.Metadata{ID: "disp", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec: json.RawMessage(`{
+			"parameters": {"kind": "thresh", "id": "p1", "version": "1.0.0"},
+			"hitPolicy": "first",
+			"rules": [
+				{
+					"id": "special_case_expr",
+					"when": {
+						"all": [
+							{"expr": "lower(trim(input(\"/statusName\"))) == param(\"/special_name\") && input(\"/count\") <= param(\"/cap\")"},
+							{"field": "/email", "op": "email_domain", "value": "studio.org"}
+						]
+					},
+					"output": {
+						"renderer": "results_only",
+						"limit": {"$expr": "param(\"/cap\") * 2"}
+					}
+				},
+				{
+					"id": "numeric_gt",
+					"when": {"field": "/count", "op": "gt", "param": "/cap"},
+					"output": {"renderer": "overflow"}
+				}
+			],
+			"defaultOutput": {"renderer": "DisplayV2"}
+		}`),
+	}
+	if _, err := store.Put(paramDef); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Put(tableDef); err != nil {
+		t.Fatal(err)
+	}
+
+	scope := engine.Scope{"env": "prod"}
+	resolved, err := engine.NewResolver(reg, store).Resolve(tableDef.Ref(), scope, []engine.Overlay{{
+		APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
+		Metadata: engine.Metadata{ID: "prod-cap", Version: "1.0.0"},
+		Spec:     engine.OverlaySpec{Target: paramDef.Ref(), Scope: scope, Changes: json.RawMessage(`{"cap": 1000}`)},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ct, err := ev.Compile(resolved)
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+
+	// EvaluateMap using native Go primitives (int, string) matches Evaluate(rawJSON) identically
+	mapRes, err := ct.EvaluateMap(map[string]any{
+		"statusName": " WatermarkRequest ",
+		"count":      800,
+		"email":      "ops@studio.org",
+	})
+	if err != nil {
+		t.Fatalf("EvaluateMap failed: %v", err)
+	}
+	if !mapRes.Matched || mapRes.MatchedRuleIDs[0] != "special_case_expr" || mapRes.Output["limit"] != json.Number("2000") {
+		t.Fatalf("unexpected EvaluateMap result: %+v", mapRes)
+	}
+	if mapRes.Trace[0].Conditions[0].Expr == "" || !mapRes.Trace[0].Conditions[0].Passed {
+		t.Fatalf("expected ConditionTrace.Expr recorded, got %+v", mapRes.Trace[0].Conditions[0])
+	}
+	if mapRes.ParameterProvenance["/spec/cap"].Overlay != "prod-cap@1.0.0" {
+		t.Fatalf("expected /spec/cap overlay provenance from when.expr/output.$expr, got %+v", mapRes.ParameterProvenance)
+	}
+
+	rawRes, err := ev.Evaluate(resolved, json.RawMessage(`{"statusName":" WatermarkRequest ","count":800,"email":"ops@studio.org"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bMap, _ := json.Marshal(mapRes)
+	bRaw, _ := json.Marshal(rawRes)
+	if string(bMap) != string(bRaw) {
+		t.Fatalf("CompiledTable.EvaluateMap differs from Evaluate:\nmap=%s\nraw=%s", bMap, bRaw)
+	}
+
+	// Static validation catches missing param(...) pointer in when.expr
+	badExprSpec := decision.TableSpec{
+		Parameters: &engine.Reference{Kind: "thresh", ID: "p1", Version: "1.0.0"},
+		HitPolicy:  decision.HitPolicyFirst,
+		Rules: []decision.Rule{{
+			ID:     "r1",
+			When:   decision.ConditionNode{Expr: `param("/ghost_param") == 1`},
+			Output: map[string]any{"ok": true},
+		}},
+	}
+	resolvedBad := resolved
+	defCopy := resolved.Definitions[tableDef.Ref().String()]
+	specBytes, _ := json.Marshal(badExprSpec)
+	defCopy.Definition.Spec = specBytes
+	resolvedBad.Definitions = map[string]engine.ResolvedDefinition{
+		tableDef.Ref().String(): defCopy,
+		paramDef.Ref().String(): resolved.Definitions[paramDef.Ref().String()],
+	}
+	if err := decision.Validate(resolvedBad); !engine.HasCode(err, decision.CodeDecisionParamNotFound) {
+		t.Fatalf("expected %s for missing param in when.expr, got %v", decision.CodeDecisionParamNotFound, err)
+	}
+
+	// Non-boolean when.expr returns CodeDecisionTypeMismatch cleanly at runtime
+	nonBoolSpec := badExprSpec
+	nonBoolSpec.Rules[0].When.Expr = `"not_a_bool"`
+	specBytes2, _ := json.Marshal(nonBoolSpec)
+	defCopy.Definition.Spec = specBytes2
+	resolvedBad.Definitions[tableDef.Ref().String()] = defCopy
+	if _, err := decision.Evaluate(resolvedBad, json.RawMessage(`{}`)); !engine.HasCode(err, decision.CodeDecisionTypeMismatch) {
+		t.Fatalf("expected %s for non-bool when.expr, got %v", decision.CodeDecisionTypeMismatch, err)
+	}
+}

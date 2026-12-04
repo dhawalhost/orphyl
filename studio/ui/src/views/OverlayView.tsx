@@ -218,6 +218,9 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
               if (rule.operation === "map-entry-add-or-replace") {
                 bounds.push(`add keys: ${Boolean(rule.additionalProperties)}`);
               }
+              if (rule.allowObjectValues) {
+                bounds.push("allowObjectValues: true");
+              }
               if (rule.keyField) {
                 bounds.push(`keyField: ${rule.keyField}`);
               }
@@ -416,6 +419,13 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                               : {}) as Record<string, unknown>,
                           ).map(([ek, ev]) => {
                             const markedRemove = isRemoveObj(ev);
+                            const isObjVal =
+                              !markedRemove &&
+                              ev !== null &&
+                              typeof ev === "object" &&
+                              !Array.isArray(ev);
+                            const useJSONInput =
+                              isObjVal || Boolean(rule.allowObjectValues && typeof (baseVal as Record<string, unknown> | undefined)?.[ek] === "object");
                             const isNum =
                               typeof ev === "number" ||
                               typeof (baseVal as Record<string, unknown> | undefined)?.[ek] === "number";
@@ -429,6 +439,28 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                                   <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-mono text-amber-800">
                                     {"{\"$op\": \"remove\"}"}
                                   </span>
+                                ) : useJSONInput ? (
+                                  <textarea
+                                    rows={3}
+                                    defaultValue={JSON.stringify(ev ?? {}, null, 2)}
+                                    onChange={(e) => {
+                                      try {
+                                        const parsed = JSON.parse(e.target.value);
+                                        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                                          const nextMap = {
+                                            ...((curVal as Record<string, unknown>) ?? {}),
+                                            [ek]: parsed,
+                                          };
+                                          setChanges((prev) =>
+                                            setAtTokens(prev, tokens, nextMap),
+                                          );
+                                        }
+                                      } catch {
+                                        // wait for valid JSON
+                                      }
+                                    }}
+                                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-mono"
+                                  />
                                 ) : (
                                   <input
                                     type={isNum ? "number" : "text"}
@@ -529,9 +561,20 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                                   onClick={() => {
                                     const draft = newKeyDraft[rule.path];
                                     if (!draft?.key.trim()) return;
+                                    let entryVal: unknown = draft.val;
+                                    if (rule.allowObjectValues && draft.val.trim().startsWith("{")) {
+                                      try {
+                                        const parsed = JSON.parse(draft.val);
+                                        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+                                          entryVal = parsed;
+                                        }
+                                      } catch {
+                                        return;
+                                      }
+                                    }
                                     const nextMap = {
                                       ...((curVal as Record<string, unknown>) ?? {}),
-                                      [draft.key.trim()]: draft.val,
+                                      [draft.key.trim()]: entryVal,
                                     };
                                     setChanges((prev) =>
                                       setAtTokens(prev, tokens, nextMap),

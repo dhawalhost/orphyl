@@ -116,3 +116,99 @@ func BuildGraph(store SnapshotReader, registry *KindRegistry, root Reference) (*
 
 	return g, nil
 }
+
+// ValidateGraphAll traverses all reachable definitions from root without failing on
+// the first error, collecting all missing/invalid references, cycles, and cross-definition
+// constraint violations.
+func ValidateGraphAll(store SnapshotReader, registry *KindRegistry, root Reference) []*Error {
+	if isNilSnapshotReader(store) || registry == nil {
+		return []*Error{newError(CodeDefInvalid, root.String(), "", "graph builder requires non-nil store and registry")}
+	}
+	if err := root.Validate(root.String(), ""); err != nil {
+		return asEngineErrors(err, CodeRefMalformed, root.String(), "")
+	}
+
+	const (
+		unvisited = 0
+		visiting  = 1
+		visited   = 2
+	)
+	state := make(map[string]int)
+	nodes := make(map[string]Snapshot)
+	var stack []string
+	var errs []*Error
+
+	var dfs func(ref Reference)
+	dfs = func(ref Reference) {
+		key := ref.String()
+		switch state[key] {
+		case visiting:
+			cycleStart := 0
+			for i, s := range stack {
+				if s == key {
+					cycleStart = i
+					break
+				}
+			}
+			cyclePath := append(append([]string(nil), stack[cycleStart:]...), key)
+			errs = append(errs, newError(
+				CodeGraphCycle,
+				key,
+				"",
+				fmt.Sprintf("cycle detected in definition graph: %s", strings.Join(cyclePath, " -> ")),
+			))
+			return
+		case visited:
+			return
+		}
+
+		snap, err := store.Get(ref)
+		if err != nil {
+			errs = append(errs, asEngineErrors(err, CodeDefNotFound, key, "")...)
+			state[key] = visited
+			return
+		}
+
+		kind, _, err := registry.Get(snap.Definition.Kind, snap.KindVersion)
+		if err != nil {
+			errs = append(errs, asEngineErrors(err, CodeKindNotFound, key, "/metadata/kindVersion")...)
+			state[key] = visited
+			return
+		}
+
+		state[key] = visiting
+		stack = append(stack, key)
+		nodes[key] = snap
+
+		deps, refErrs := validateReferencesForSpecAll(store, kind, key, snap.Definition.Spec)
+		errs = append(errs, refErrs...)
+
+		for _, dep := range deps {
+			dfs(dep)
+		}
+
+		stack = stack[:len(stack)-1]
+		state[key] = visited
+	}
+
+	dfs(root)
+
+	nodeKeys := make([]string, 0, len(nodes))
+	specsByKey := make(map[string][]byte, len(nodes))
+	for k, snap := range nodes {
+		nodeKeys = append(nodeKeys, k)
+		specsByKey[k] = snap.Definition.Spec
+	}
+	sort.Strings(nodeKeys)
+
+	for _, key := range nodeKeys {
+		snap := nodes[key]
+		kind, _, err := registry.Get(snap.Definition.Kind, snap.KindVersion)
+		if err != nil {
+			continue
+		}
+		errs = append(errs, ValidateGraphConstraintsAll(kind, key, snap.Definition.Spec, specsByKey)...)
+	}
+
+	return errs
+}
