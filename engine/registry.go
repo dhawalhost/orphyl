@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
@@ -11,8 +12,9 @@ import (
 )
 
 type registeredKind struct {
-	kind     Kind
-	compiled *CompiledSchema
+	kind       Kind
+	compiled   *CompiledSchema
+	validators []SpecValidator
 }
 
 // KindRegistry stores pack-defined Kind declarations indexed by (id, version).
@@ -239,6 +241,12 @@ func validateConstraintRule(artifact, pathPrefix string, rule ConstraintRule, re
 		}
 		return nil
 
+	case ConstraintJSONString:
+		if rule.RefPath != "" || rule.TargetPath != "" || string(rule.Target) != "" {
+			return newError(CodeKindInvalid, artifact, pathPrefix, "json-string does not accept ref_path, target_path, or target")
+		}
+		return nil
+
 	case ConstraintRefMemberOf:
 		if string(rule.Target) != "" {
 			return newError(CodeKindInvalid, artifact, pathPrefix+"/target", "ref-member-of does not accept target")
@@ -303,6 +311,55 @@ func (r *KindRegistry) Get(kindID, version string) (Kind, *CompiledSchema, error
 		return Kind{}, nil, newError(CodeKindNotFound, fmt.Sprintf("%s@%s", kindID, version), "", fmt.Sprintf("kind %s@%s is not registered", kindID, version))
 	}
 	return cloneKind(entry.kind), entry.compiled, nil
+}
+
+// RegisterValidator attaches a custom pure Go SpecValidator hook to an already-registered
+// Kind version. Validators run deterministically in registration order after JSON Schema
+// and declarative ConstraintRule validation on Put, ValidateDefinition, and Resolve.
+func (r *KindRegistry) RegisterValidator(kindID, version string, fn SpecValidator) error {
+	artifact := kindKey(kindID, version)
+	if r == nil {
+		return newError(CodeKindInvalid, artifact, "", "kind registry is nil")
+	}
+	if fn == nil {
+		return newError(CodeKindInvalid, artifact, "", "spec validator function cannot be nil")
+	}
+	key := kindKey(kindID, version)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	entry, ok := r.entries[key]
+	if !ok {
+		return newError(CodeKindNotFound, artifact, "", fmt.Sprintf("kind %s is not registered", artifact))
+	}
+	entry.validators = append(entry.validators, fn)
+	r.entries[key] = entry
+	return nil
+}
+
+// ValidateSpec runs any Go SpecValidator hooks registered for (kindID, version)
+// against specJSON in registration order.
+func (r *KindRegistry) ValidateSpec(kindID, version, artifact string, specJSON []byte) error {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	entry, ok := r.entries[kindKey(kindID, version)]
+	var validators []SpecValidator
+	if ok && len(entry.validators) > 0 {
+		validators = append([]SpecValidator(nil), entry.validators...)
+	}
+	r.mu.RUnlock()
+
+	for _, fn := range validators {
+		if err := fn(artifact, specJSON); err != nil {
+			var engErr *Error
+			if errors.As(err, &engErr) {
+				return err
+			}
+			return wrapError(CodeConstraintViolation, artifact, "/spec", err.Error(), err)
+		}
+	}
+	return nil
 }
 
 // Versions returns all registered versions for kindID in sorted deterministic order.

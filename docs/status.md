@@ -81,6 +81,15 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added opt-in explicit removal (`allowRemove: true` + `{"$op": "remove"}`) on scalars, map entries, and keyed-array entries while keeping raw `null` deletion blocked (`OVERLAY_DELETION_NOT_ALLOWED`).
 - Added keyed-array override operations (`array-entry-upsert`, `array-entry-replace` with `keyField`) and updated Studio (`OverlayView` + `ResolveView` stack badges), CLI usage, and docs.
 
+### 11. Extensible Validation, `SnapshotReader`, & Host Version Binding (Milestones 2 & 4)
+- Added `KindRegistry.RegisterValidator(kindID, version, fn)` pure Go validation hooks, standalone `engine.ValidateDefinition(registry, def)`, built-in declarative `json-string` constraint (`ConstraintJSONString`), and large-catalog benchmarks at 300 / 1,000 / 5,000 records (`engine/benchmark_test.go`).
+- Widened `BuildGraph`, `ValidateReferences`, and `Resolver` to accept read-only `engine.SnapshotReader` (plus per-request `engine.NewCachedReader`), enabling lazy DB-backed graph resolution without preloading `DefinitionStore`.
+- Added host-boundary exact-version binding helpers (`VersionResolver`, `PinDefinitionReferences`, `BindOverlayTarget`, `BindOverlayTargets`) in `engine/bind.go`.
+
+### 12. Pure Expression Layer & Decision Engine v1 (Milestone 3)
+- Added zero-dependency pure `expr/` package (`github.com/dhawalhost/orphyl/expr`) with recursive-descent AST parsing, exact `math/big.Rat` arithmetic, short-circuit logic (`&&`, `||`, `?:`, `if()`), pointer accessors (`input`, `param`, `spec`), string/RE2/math builtins, custom `expr.Func` hooks, and `expr.NewSpecValidator` integration for `KindRegistry.RegisterValidator`.
+- Expanded `decision/` and `packs/decisions/` with 5 new built-in operators (`not_contains`, `starts_with`, `ends_with`, `matches`, `not_matches`), field-to-field `inputField` comparisons, computed outputs (`{"$expr": "..."}`) with parameter provenance tracking, and extensible customer `decision.Evaluator` (`RegisterOperator` for binary/unary custom checks + `RegisterFunc`, paired with `KindOptions.CustomOperators` / `CustomUnaryOperators` / `AllowCustomOperators`).
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)
@@ -94,7 +103,7 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 7. **Public Flat Package Layout:** Core lives in public `engine/` and `pack/` packages (rather than `internal/`) so external host Go applications can embed `github.com/dhawalhost/orphyl` directly.
 8. **Two-Tier Architecture (Standalone Core + Modular Platform):** `engine/` stays domain-agnostic, pure, and embeddable with strict one-way dependencies (`engine/` never imports higher-level runtimes). Higher-level capabilities (Dynamic UI, Rules/Decisions, Expressions, Transforms, Templates, Workflows, Registry/Control Plane) are planned as optional modular layers built _on top of_ Core per [platform-architecture.md](platform-architecture.md), sequenced after Core hardening (semantic constraints, diff, lifecycle).
 9. **Dimension-Agnostic `Scope` Labels (`map[string]string`):** `engine.Scope` and `engine.Provenance.Scope` use arbitrary validated key-value labels (e.g., `{"region": "eu", "plan": "pro"}` or `{"tenant": "acme", "environment": "prod"}`) rather than hardcoded `Tenant`/`Environment` fields, preserving full JSON compatibility with existing `tenant`/`environment` overlays while supporting any scoping dimension.
-9. **Domain-Neutral Showcase Policy:** Public docs, runnable examples, and new packs showcase generic, reusable use cases (e.g., service policies, routing/allocation weights, views/schemas) so any developer can adopt Core for their own domain complexity (original domain motivation remains preserved as historical context in [handoff.md](handoff.md)).
+10. **Domain-Neutral Showcase Policy:** Public docs, runnable examples, and new packs showcase generic, reusable use cases (e.g., service policies, routing/allocation weights, views/schemas) so any developer can adopt Core for their own domain complexity (original domain motivation remains preserved as historical context in [handoff.md](handoff.md)).
 
 ---
 
@@ -117,4 +126,4 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 | **P4 — Multi-Target Composition & `diff`**    | Multi-target overlays (<=1 per target), complex generic graphs, and deterministic `diff`             | Done (v0) | Multi-target graphs resolve and diff deterministically     |
 | **P5 — Migration**                          | Explicit version upgrades (`migrate/` + `orphyl migrate`)                                            | Done (v0) | Old instances upgraded safely into immutable snapshots     |
 | **P6 — Product validation**                 | Test with other developers/users                                                                     | Pending   | Evidence of adoption and differentiation                  |
-| **P7 — Expansion**                          | Modular platform capabilities built on Core (`studio/` + `decision/` v0)                             | In Progress | UI (`studio/`), decision engine (`decision/`), expressions, workflows    |
+| **P7 — Expansion**                          | Modular platform capabilities built on Core (`studio/`, `decision/`, `expr/`)                         | In Progress | UI (`studio/`), decision engine (`decision/`), pure expressions (`expr/`), workflows |

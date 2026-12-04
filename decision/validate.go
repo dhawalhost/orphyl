@@ -3,11 +3,14 @@ package decision
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/expr"
 )
 
 // DecodeTableSpec strictly decodes raw JSON into a TableSpec using json.Number preservation
@@ -31,52 +34,118 @@ func DecodeTableSpec(artifact string, raw json.RawMessage) (TableSpec, error) {
 	return spec, nil
 }
 
-// ValidateSpec checks structural validity of a TableSpec (hitPolicy, unique rules,
-// condition tree shape, operators, and RFC 6901 field/param pointers).
+// ValidateSpec checks structural validity of a TableSpec using built-in operators and functions.
 func ValidateSpec(artifact string, spec TableSpec) error {
+	return defaultEvaluator.ValidateSpec(artifact, spec)
+}
+
+// ValidateSpec checks structural validity of a TableSpec using operators and functions registered on e.
+func (e *Evaluator) ValidateSpec(artifact string, spec TableSpec) error {
+	_, err := e.validateSpecCollectOutputParams(artifact, spec)
+	return err
+}
+
+func (e *Evaluator) validateSpecCollectOutputParams(artifact string, spec TableSpec) ([]string, error) {
+	if e == nil {
+		return nil, newError(CodeDecisionInvalid, artifact, "", "evaluator cannot be nil")
+	}
 	switch spec.HitPolicy {
 	case HitPolicyFirst, HitPolicyUnique, HitPolicyCollect, HitPolicyPriority:
 	default:
-		return newError(CodeDecisionUnsupportedHitPolicy, artifact, "/spec/hitPolicy", fmt.Sprintf("unsupported hitPolicy %q", spec.HitPolicy))
+		return nil, newError(CodeDecisionUnsupportedHitPolicy, artifact, "/spec/hitPolicy", fmt.Sprintf("unsupported hitPolicy %q", spec.HitPolicy))
 	}
 
 	if spec.Parameters != nil {
 		if err := spec.Parameters.Validate(artifact, "/spec/parameters"); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
 	if len(spec.Rules) == 0 {
-		return newError(CodeDecisionInvalid, artifact, "/spec/rules", "decision table rules cannot be empty")
+		return nil, newError(CodeDecisionInvalid, artifact, "/spec/rules", "decision table rules cannot be empty")
 	}
 
 	hasParam := spec.Parameters != nil
 	seenIDs := make(map[string]bool, len(spec.Rules))
+	var outputParamPtrs []string
 	for i, r := range spec.Rules {
 		prefix := fmt.Sprintf("/spec/rules/%d", i)
 		if strings.TrimSpace(r.ID) == "" {
-			return newError(CodeDecisionInvalid, artifact, prefix+"/id", "rule id is required")
+			return nil, newError(CodeDecisionInvalid, artifact, prefix+"/id", "rule id is required")
 		}
 		if seenIDs[r.ID] {
-			return newError(CodeDecisionInvalid, artifact, prefix+"/id", fmt.Sprintf("duplicate rule id %q", r.ID))
+			return nil, newError(CodeDecisionInvalid, artifact, prefix+"/id", fmt.Sprintf("duplicate rule id %q", r.ID))
 		}
 		seenIDs[r.ID] = true
 
 		if len(r.Output) == 0 {
-			return newError(CodeDecisionInvalid, artifact, prefix+"/output", "rule output must be a non-empty JSON object")
+			return nil, newError(CodeDecisionInvalid, artifact, prefix+"/output", "rule output must be a non-empty JSON object")
 		}
-		if err := validateConditionNode(artifact, prefix+"/when", r.When, hasParam); err != nil {
-			return err
+		if err := e.validateOutputValue(artifact, prefix+"/output", r.Output, hasParam, &outputParamPtrs); err != nil {
+			return nil, err
+		}
+		if err := e.validateConditionNode(artifact, prefix+"/when", r.When, hasParam); err != nil {
+			return nil, err
 		}
 	}
 
-	if spec.DefaultOutput != nil && len(spec.DefaultOutput) == 0 {
-		return newError(CodeDecisionInvalid, artifact, "/spec/defaultOutput", "defaultOutput cannot be an empty object when specified")
+	if spec.DefaultOutput != nil {
+		if len(spec.DefaultOutput) == 0 {
+			return nil, newError(CodeDecisionInvalid, artifact, "/spec/defaultOutput", "defaultOutput cannot be an empty object when specified")
+		}
+		if err := e.validateOutputValue(artifact, "/spec/defaultOutput", spec.DefaultOutput, hasParam, &outputParamPtrs); err != nil {
+			return nil, err
+		}
+	}
+	return outputParamPtrs, nil
+}
+
+func (e *Evaluator) validateOutputValue(artifact, pathPrefix string, val any, hasParams bool, paramPtrsOut *[]string) error {
+	switch tv := val.(type) {
+	case map[string]any:
+		if exprRaw, hasExpr := tv["$expr"]; hasExpr {
+			if len(tv) != 1 {
+				return newError(CodeDecisionInvalid, artifact, pathPrefix, "$expr output object must contain only \"$expr\"")
+			}
+			src, ok := exprRaw.(string)
+			if !ok {
+				return newError(CodeDecisionInvalid, artifact, pathPrefix+"/$expr", "$expr value must be a string expression")
+			}
+			prog, err := expr.Parse(src)
+			if err != nil {
+				var engErr *engine.Error
+				if errors.As(err, &engErr) {
+					return newError(engErr.Code, artifact, pathPrefix+"/$expr", engErr.Message)
+				}
+				return wrapError(CodeDecisionInvalid, artifact, pathPrefix+"/$expr", "invalid output expression", err)
+			}
+			for _, ptr := range prog.ParamPointers() {
+				if !hasParams {
+					return newError(CodeDecisionInvalid, artifact, pathPrefix+"/$expr", fmt.Sprintf("param pointer %q requires spec.parameters reference", ptr))
+				}
+				if err := validateNonRootPointer(artifact, pathPrefix+"/$expr", ptr); err != nil {
+					return err
+				}
+				*paramPtrsOut = append(*paramPtrsOut, ptr)
+			}
+			return nil
+		}
+		for k, sub := range tv {
+			if err := e.validateOutputValue(artifact, engine.JoinPointer(pathPrefix, k), sub, hasParams, paramPtrsOut); err != nil {
+				return err
+			}
+		}
+	case []any:
+		for i, sub := range tv {
+			if err := e.validateOutputValue(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), sub, hasParams, paramPtrsOut); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
 
-func validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasParams bool) error {
+func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasParams bool) error {
 	branches := 0
 	if node.All != nil {
 		branches++
@@ -87,7 +156,7 @@ func validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasP
 	if node.Not != nil {
 		branches++
 	}
-	isLeaf := node.Field != "" || node.Op != "" || len(bytes.TrimSpace(node.Value)) > 0 || node.Param != ""
+	isLeaf := node.Field != "" || node.Op != "" || len(bytes.TrimSpace(node.Value)) > 0 || node.Param != "" || node.InputField != ""
 	if isLeaf {
 		branches++
 	}
@@ -100,7 +169,7 @@ func validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasP
 			return newError(CodeDecisionInvalid, artifact, pathPrefix+"/all", "all combinator cannot be empty")
 		}
 		for i, child := range node.All {
-			if err := validateConditionNode(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), child, hasParams); err != nil {
+			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), child, hasParams); err != nil {
 				return err
 			}
 		}
@@ -112,7 +181,7 @@ func validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasP
 			return newError(CodeDecisionInvalid, artifact, pathPrefix+"/any", "any combinator cannot be empty")
 		}
 		for i, child := range node.Any {
-			if err := validateConditionNode(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), child, hasParams); err != nil {
+			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), child, hasParams); err != nil {
 				return err
 			}
 		}
@@ -120,32 +189,45 @@ func validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasP
 	}
 
 	if node.Not != nil {
-		return validateConditionNode(artifact, pathPrefix+"/not", *node.Not, hasParams)
+		return e.validateConditionNode(artifact, pathPrefix+"/not", *node.Not, hasParams)
 	}
 
 	// Leaf validation
 	if err := validateNonRootPointer(artifact, pathPrefix+"/field", node.Field); err != nil {
 		return err
 	}
-	if !isSupportedOp(node.Op) {
+	supported, isUnary, customDef := e.resolveOp(node.Op)
+	if !supported {
 		return newError(CodeDecisionUnsupportedOp, artifact, pathPrefix+"/op", fmt.Sprintf("unsupported condition operator %q", node.Op))
 	}
 
 	hasVal := len(bytes.TrimSpace(node.Value)) > 0
 	hasParam := strings.TrimSpace(node.Param) != ""
+	hasInputField := strings.TrimSpace(node.InputField) != ""
 
-	if node.Op == OpExists || node.Op == OpNotExists {
-		if hasVal || node.Param != "" {
-			return newError(CodeDecisionInvalid, artifact, pathPrefix, fmt.Sprintf("operator %q does not accept value or param", node.Op))
+	sources := 0
+	if hasVal {
+		sources++
+	}
+	if hasParam {
+		sources++
+	}
+	if hasInputField {
+		sources++
+	}
+
+	if isUnary {
+		if sources > 0 || node.Param != "" || node.InputField != "" {
+			return newError(CodeDecisionInvalid, artifact, pathPrefix, fmt.Sprintf("unary operator %q does not accept value, param, or inputField", node.Op))
 		}
 		return nil
 	}
 
-	if hasVal && hasParam {
-		return newError(CodeDecisionInvalid, artifact, pathPrefix, "condition cannot set both value and param")
-	}
-	if !hasVal && node.Param == "" {
-		return newError(CodeDecisionInvalid, artifact, pathPrefix, fmt.Sprintf("operator %q requires either value or param", node.Op))
+	if sources != 1 {
+		if sources > 1 {
+			return newError(CodeDecisionInvalid, artifact, pathPrefix, "condition must set exactly one of value, param, or inputField")
+		}
+		return newError(CodeDecisionInvalid, artifact, pathPrefix, fmt.Sprintf("operator %q requires value, param, or inputField", node.Op))
 	}
 
 	if hasVal {
@@ -153,7 +235,7 @@ func validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasP
 		if err != nil {
 			return wrapError(CodeDecisionInvalid, artifact, pathPrefix+"/value", "condition value must be valid JSON", err)
 		}
-		if err := validateExpectedType(artifact, pathPrefix+"/value", node.Op, decoded); err != nil {
+		if err := validateExpectedType(artifact, pathPrefix+"/value", node.Op, customDef, decoded); err != nil {
 			return err
 		}
 	}
@@ -166,23 +248,39 @@ func validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasP
 			return err
 		}
 	}
+
+	if node.InputField != "" {
+		if err := validateNonRootPointer(artifact, pathPrefix+"/inputField", node.InputField); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
 // Validate statically checks the root Definition of graph (and any referenced
 // parameters node and param pointers) without requiring runtime input.
 func Validate(graph engine.ResolvedGraph) error {
-	return ValidateNode(graph, graph.Root)
+	return defaultEvaluator.Validate(graph)
 }
 
 // ValidateNode statically checks nodeRef inside graph as a valid decision table,
 // including resolving and type-checking every referenced param pointer.
 func ValidateNode(graph engine.ResolvedGraph, nodeRef engine.Reference) error {
-	_, _, _, err := loadAndValidateTable(graph, nodeRef)
+	return defaultEvaluator.ValidateNode(graph, nodeRef)
+}
+
+// Validate statically checks the root Definition of graph using e's registered operators and functions.
+func (e *Evaluator) Validate(graph engine.ResolvedGraph) error {
+	return e.ValidateNode(graph, graph.Root)
+}
+
+// ValidateNode statically checks nodeRef inside graph using e's registered operators and functions.
+func (e *Evaluator) ValidateNode(graph engine.ResolvedGraph, nodeRef engine.Reference) error {
+	_, _, _, err := e.loadAndValidateTable(graph, nodeRef)
 	return err
 }
 
-func loadAndValidateTable(graph engine.ResolvedGraph, nodeRef engine.Reference) (TableSpec, any, map[string]engine.Provenance, error) {
+func (e *Evaluator) loadAndValidateTable(graph engine.ResolvedGraph, nodeRef engine.Reference) (TableSpec, any, map[string]engine.Provenance, error) {
 	artifact := nodeRef.String()
 	node, ok := graph.Definitions[artifact]
 	if !ok {
@@ -192,7 +290,8 @@ func loadAndValidateTable(graph engine.ResolvedGraph, nodeRef engine.Reference) 
 	if err != nil {
 		return TableSpec{}, nil, nil, err
 	}
-	if err := ValidateSpec(artifact, spec); err != nil {
+	outputParamPtrs, err := e.validateSpecCollectOutputParams(artifact, spec)
+	if err != nil {
 		return TableSpec{}, nil, nil, err
 	}
 
@@ -212,17 +311,24 @@ func loadAndValidateTable(graph engine.ResolvedGraph, nodeRef engine.Reference) 
 
 	for i, r := range spec.Rules {
 		prefix := fmt.Sprintf("/spec/rules/%d/when", i)
-		if err := validateNodeParams(artifact, prefix, r.When, paramKey, paramDoc); err != nil {
+		if err := e.validateNodeParams(artifact, prefix, r.When, paramKey, paramDoc); err != nil {
 			return TableSpec{}, nil, nil, err
+		}
+	}
+	for _, ptr := range outputParamPtrs {
+		if _, found, err := engine.GetAtPointer(paramDoc, ptr); err != nil {
+			return TableSpec{}, nil, nil, wrapError(CodeDecisionInvalid, artifact, "/spec"+ptr, "invalid parameter JSON pointer in output $expr", err)
+		} else if !found {
+			return TableSpec{}, nil, nil, newError(CodeDecisionParamNotFound, paramKey, "/spec"+ptr, fmt.Sprintf("parameter path %q not found in %s", ptr, paramKey))
 		}
 	}
 	return spec, paramDoc, paramNode.Provenance, nil
 }
 
-func validateNodeParams(artifact, pathPrefix string, node ConditionNode, paramKey string, paramDoc any) error {
+func (e *Evaluator) validateNodeParams(artifact, pathPrefix string, node ConditionNode, paramKey string, paramDoc any) error {
 	if node.All != nil {
 		for i, child := range node.All {
-			if err := validateNodeParams(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), child, paramKey, paramDoc); err != nil {
+			if err := e.validateNodeParams(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), child, paramKey, paramDoc); err != nil {
 				return err
 			}
 		}
@@ -230,14 +336,14 @@ func validateNodeParams(artifact, pathPrefix string, node ConditionNode, paramKe
 	}
 	if node.Any != nil {
 		for i, child := range node.Any {
-			if err := validateNodeParams(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), child, paramKey, paramDoc); err != nil {
+			if err := e.validateNodeParams(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), child, paramKey, paramDoc); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	if node.Not != nil {
-		return validateNodeParams(artifact, pathPrefix+"/not", *node.Not, paramKey, paramDoc)
+		return e.validateNodeParams(artifact, pathPrefix+"/not", *node.Not, paramKey, paramDoc)
 	}
 	if node.Param == "" {
 		return nil
@@ -250,10 +356,24 @@ func validateNodeParams(artifact, pathPrefix string, node ConditionNode, paramKe
 	if !found {
 		return newError(CodeDecisionParamNotFound, paramKey, "/spec"+node.Param, fmt.Sprintf("parameter path %q not found in %s", node.Param, paramKey))
 	}
-	return validateExpectedType(paramKey, "/spec"+node.Param, node.Op, val)
+	_, _, customDef := e.resolveOp(node.Op)
+	return validateExpectedType(paramKey, "/spec"+node.Param, node.Op, customDef, val)
 }
 
-func validateExpectedType(artifact, errPath, op string, val any) error {
+func validateExpectedType(artifact, errPath, op string, customDef *OperatorDef, val any) error {
+	if customDef != nil {
+		if customDef.ValidateExpected != nil {
+			if err := customDef.ValidateExpected(val); err != nil {
+				var engErr *engine.Error
+				if errors.As(err, &engErr) {
+					return err
+				}
+				return wrapError(CodeDecisionTypeMismatch, artifact, errPath, fmt.Sprintf("invalid expected value for custom operator %q: %v", op, err), err)
+			}
+		}
+		return nil
+	}
+
 	switch op {
 	case OpGt, OpGte, OpLt, OpLte:
 		if _, isNum := val.(json.Number); !isNum {
@@ -262,6 +382,18 @@ func validateExpectedType(artifact, errPath, op string, val any) error {
 	case OpIn, OpNotIn:
 		if _, isArr := val.([]any); !isArr {
 			return newError(CodeDecisionTypeMismatch, artifact, errPath, fmt.Sprintf("operator %q requires a JSON array target, got %T", op, val))
+		}
+	case OpStartsWith, OpEndsWith:
+		if _, isStr := val.(string); !isStr {
+			return newError(CodeDecisionTypeMismatch, artifact, errPath, fmt.Sprintf("operator %q requires a string target, got %T", op, val))
+		}
+	case OpMatches, OpNotMatches:
+		pat, isStr := val.(string)
+		if !isStr {
+			return newError(CodeDecisionTypeMismatch, artifact, errPath, fmt.Sprintf("operator %q requires a regex string target, got %T", op, val))
+		}
+		if _, err := regexp.Compile(pat); err != nil {
+			return wrapError(CodeDecisionInvalid, artifact, errPath, fmt.Sprintf("invalid regex %q for operator %q", pat, op), err)
 		}
 	}
 	return nil
@@ -281,11 +413,31 @@ func validateNonRootPointer(artifact, errPath, ptr string) error {
 	return nil
 }
 
-func isSupportedOp(op string) bool {
+func isBuiltinOp(op string) bool {
 	switch op {
-	case OpEq, OpNeq, OpGt, OpGte, OpLt, OpLte, OpIn, OpNotIn, OpContains, OpExists, OpNotExists:
+	case OpEq, OpNeq, OpGt, OpGte, OpLt, OpLte,
+		OpIn, OpNotIn, OpContains, OpNotContains,
+		OpStartsWith, OpEndsWith, OpMatches, OpNotMatches,
+		OpExists, OpNotExists:
 		return true
 	default:
 		return false
 	}
+}
+
+func (e *Evaluator) resolveOp(op string) (supported bool, isUnary bool, custom *OperatorDef) {
+	switch op {
+	case OpExists, OpNotExists:
+		return true, true, nil
+	case OpEq, OpNeq, OpGt, OpGte, OpLt, OpLte,
+		OpIn, OpNotIn, OpContains, OpNotContains,
+		OpStartsWith, OpEndsWith, OpMatches, OpNotMatches:
+		return true, false, nil
+	}
+	if e != nil {
+		if def, ok := e.lookupOperator(op); ok {
+			return true, def.Unary, &def
+		}
+	}
+	return false, false, nil
 }

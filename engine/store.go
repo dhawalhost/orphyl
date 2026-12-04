@@ -3,10 +3,104 @@ package engine
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
 )
+
+// SnapshotReader is the minimal read-only storage interface used by BuildGraph,
+// ValidateReferences, and Resolver. Host applications backed by Postgres, MongoDB,
+// or caches can implement SnapshotReader directly without preloading all definitions.
+type SnapshotReader interface {
+	Get(ref Reference) (Snapshot, error)
+	HasLogicalID(kind, id string) bool
+}
+
+func isNilSnapshotReader(r SnapshotReader) bool {
+	if r == nil {
+		return true
+	}
+	v := reflect.ValueOf(r)
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Interface, reflect.Map, reflect.Slice, reflect.Func, reflect.Chan:
+		return v.IsNil()
+	default:
+		return false
+	}
+}
+
+type cachedGetResult struct {
+	snap Snapshot
+	err  error
+}
+
+type cachedSnapshotReader struct {
+	base    SnapshotReader
+	mu      sync.RWMutex
+	gets    map[string]cachedGetResult
+	logical map[string]bool
+}
+
+// NewCachedReader wraps base with a concurrency-safe per-instance memoizing cache for Get
+// and HasLogicalID calls, avoiding duplicate DB round-trips within a single request or DAG build.
+// Returns nil if base is nil.
+func NewCachedReader(base SnapshotReader) SnapshotReader {
+	if isNilSnapshotReader(base) {
+		return nil
+	}
+	return &cachedSnapshotReader{
+		base:    base,
+		gets:    make(map[string]cachedGetResult),
+		logical: make(map[string]bool),
+	}
+}
+
+func (c *cachedSnapshotReader) Get(ref Reference) (Snapshot, error) {
+	if err := ref.Validate(ref.String(), ""); err != nil {
+		return Snapshot{}, err
+	}
+	key := ref.String()
+	c.mu.RLock()
+	cached, ok := c.gets[key]
+	c.mu.RUnlock()
+	if ok {
+		if cached.err != nil {
+			return Snapshot{}, cached.err
+		}
+		return cloneSnapshot(cached.snap), nil
+	}
+
+	snap, err := c.base.Get(ref)
+
+	c.mu.Lock()
+	if err == nil {
+		snap = cloneSnapshot(snap)
+	}
+	c.gets[key] = cachedGetResult{snap: snap, err: err}
+	c.mu.Unlock()
+
+	if err != nil {
+		return Snapshot{}, err
+	}
+	return cloneSnapshot(snap), nil
+}
+
+func (c *cachedSnapshotReader) HasLogicalID(kind, id string) bool {
+	key := kind + "\x00" + id
+	c.mu.RLock()
+	val, ok := c.logical[key]
+	c.mu.RUnlock()
+	if ok {
+		return val
+	}
+
+	val = c.base.HasLogicalID(kind, id)
+	c.mu.Lock()
+	c.logical[key] = val
+	c.mu.Unlock()
+	return val
+}
 
 // DefinitionStore holds immutable Definition snapshots validated against a KindRegistry.
 type DefinitionStore struct {
@@ -23,37 +117,41 @@ func NewDefinitionStore(registry *KindRegistry) *DefinitionStore {
 	}
 }
 
-// Put validates and stores an immutable Definition snapshot.
-func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
+// ValidateDefinition validates def against registry (envelope, JSON Schema, local
+// constraints, and custom Go SpecValidators), canonicalizes its spec, and builds an
+// immutable Snapshot without requiring an in-memory DefinitionStore.
+func ValidateDefinition(registry *KindRegistry, def Definition) (Snapshot, error) {
+	if err := validateDefinitionEnvelope(def); err != nil {
+		return Snapshot{}, err
+	}
+	return validateDefinitionBody(registry, def)
+}
+
+func validateDefinitionEnvelope(def Definition) error {
 	if def.APIVersion != APIVersionV1 {
-		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/apiVersion", fmt.Sprintf("unsupported apiVersion %q; expected %q", def.APIVersion, APIVersionV1))
+		return newError(CodeDefInvalid, def.Ref().String(), "/apiVersion", fmt.Sprintf("unsupported apiVersion %q; expected %q", def.APIVersion, APIVersionV1))
 	}
 	if err := validateIdentifier(def.Kind, "definition kind", CodeDefInvalid, def.Ref().String(), "/kind"); err != nil {
-		return Snapshot{}, err
+		return err
 	}
 	if def.Kind == KindType || def.Kind == OverlayType {
-		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/kind", fmt.Sprintf("%q is a meta-kind, not a definition kind", def.Kind))
+		return newError(CodeDefInvalid, def.Ref().String(), "/kind", fmt.Sprintf("%q is a meta-kind, not a definition kind", def.Kind))
 	}
 	if err := validateIdentifier(def.Metadata.ID, "definition metadata.id", CodeDefInvalid, def.Ref().String(), "/metadata/id"); err != nil {
-		return Snapshot{}, err
+		return err
 	}
 	if err := validateIdentifier(def.Metadata.Version, "definition metadata.version", CodeDefInvalid, def.Ref().String(), "/metadata/version"); err != nil {
-		return Snapshot{}, err
+		return err
 	}
 	if def.Metadata.Version == "latest" {
-		return Snapshot{}, newError(CodeDefInvalid, def.Ref().String(), "/metadata/version", "definition version \"latest\" is not allowed")
+		return newError(CodeDefInvalid, def.Ref().String(), "/metadata/version", "definition version \"latest\" is not allowed")
 	}
+	return nil
+}
 
-	ref := def.Ref()
-	key := ref.String()
-	s.mu.RLock()
-	_, exists := s.snapshots[key]
-	s.mu.RUnlock()
-	if exists {
-		return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
-	}
-
-	kind, compiled, err := s.resolveKindVersion(def)
+func validateDefinitionBody(registry *KindRegistry, def Definition) (Snapshot, error) {
+	key := def.Ref().String()
+	kind, compiled, err := resolveKindVersion(registry, def)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -75,6 +173,9 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 	if err := ValidateLocalConstraints(kind, key, canonSpec); err != nil {
 		return Snapshot{}, err
 	}
+	if err := registry.ValidateSpec(def.Kind, kind.Metadata.Version, key, canonSpec); err != nil {
+		return Snapshot{}, err
+	}
 
 	storedDef := Definition{
 		APIVersion: def.APIVersion,
@@ -88,11 +189,32 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 		return Snapshot{}, wrapError(CodeDefInvalid, key, "", "failed to compute snapshot hash", err)
 	}
 
-	snap := Snapshot{
+	return Snapshot{
 		Definition:  storedDef,
 		KindVersion: kind.Metadata.Version,
 		ContentHash: hash,
+	}, nil
+}
+
+// Put validates and stores an immutable Definition snapshot.
+func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
+	if err := validateDefinitionEnvelope(def); err != nil {
+		return Snapshot{}, err
 	}
+
+	key := def.Ref().String()
+	s.mu.RLock()
+	_, exists := s.snapshots[key]
+	s.mu.RUnlock()
+	if exists {
+		return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
+	}
+
+	snap, err := validateDefinitionBody(s.registry, def)
+	if err != nil {
+		return Snapshot{}, err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, exists := s.snapshots[key]; exists {
@@ -102,7 +224,7 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 	return cloneSnapshot(snap), nil
 }
 
-func (s *DefinitionStore) resolveKindVersion(def Definition) (Kind, *CompiledSchema, error) {
+func resolveKindVersion(registry *KindRegistry, def Definition) (Kind, *CompiledSchema, error) {
 	artifact := def.Ref().String()
 	if strings.TrimSpace(def.Metadata.KindVersion) == "" {
 		return Kind{}, nil, newError(
@@ -118,10 +240,10 @@ func (s *DefinitionStore) resolveKindVersion(def Definition) (Kind, *CompiledSch
 	if def.Metadata.KindVersion == "latest" {
 		return Kind{}, nil, newError(CodeDefInvalid, artifact, "/metadata/kindVersion", "kindVersion \"latest\" is not allowed")
 	}
-	if s.registry == nil {
+	if registry == nil {
 		return Kind{}, nil, newError(CodeKindNotFound, fmt.Sprintf("%s@%s", def.Kind, def.Metadata.KindVersion), "", "kind registry is nil")
 	}
-	kind, compiled, err := s.registry.Get(def.Kind, def.Metadata.KindVersion)
+	kind, compiled, err := registry.Get(def.Kind, def.Metadata.KindVersion)
 	if err != nil {
 		return Kind{}, nil, err
 	}

@@ -8,11 +8,11 @@ import (
 // Resolver performs pure, deterministic resolution of a Definition graph with optional explicit Overlay.
 type Resolver struct {
 	registry *KindRegistry
-	store    *DefinitionStore
+	store    SnapshotReader
 }
 
 // NewResolver constructs a Resolver over registry and store.
-func NewResolver(registry *KindRegistry, store *DefinitionStore) *Resolver {
+func NewResolver(registry *KindRegistry, store SnapshotReader) *Resolver {
 	return &Resolver{
 		registry: registry,
 		store:    store,
@@ -23,7 +23,7 @@ func NewResolver(registry *KindRegistry, store *DefinitionStore) *Resolver {
 // (multiple distinct overlays targeting the same definition stack in slice order; later wins).
 // Resolution is pure, deterministic, side-effect-free, and never mutates store snapshots.
 func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (ResolvedGraph, error) {
-	if r == nil || r.registry == nil || r.store == nil {
+	if r == nil || r.registry == nil || isNilSnapshotReader(r.store) {
 		return ResolvedGraph{}, newError(CodeDefInvalid, root.String(), "", "resolver requires non-nil registry and store")
 	}
 
@@ -87,6 +87,9 @@ func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (Res
 				return ResolvedGraph{}, err
 			}
 			if _, err := validateReferencesForSpec(r.store, kind, snap.Definition.Ref().String(), effectiveSpec); err != nil {
+				return ResolvedGraph{}, err
+			}
+			if err := r.registry.ValidateSpec(snap.Definition.Kind, snap.KindVersion, snap.Definition.Ref().String(), effectiveSpec); err != nil {
 				return ResolvedGraph{}, err
 			}
 		}

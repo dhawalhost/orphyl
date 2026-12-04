@@ -155,13 +155,20 @@ Kinds may optionally declare domain-agnostic semantic constraints in `spec.const
 
 | Type | Required Fields | Execution Timing | Semantics |
 |---|---|---|---|
-| `sum-equals` | `path`, `target` (JSON number) | `DefinitionStore.Put` and post-overlay in `ApplyOverlay` | Sums all numeric values matched at `path` (supports array `*` and map `*`) via exact `math/big.Rat` arithmetic and checks equality with `target` (`CONSTRAINT_VIOLATION`) |
-| `unique-by` | `path` | `DefinitionStore.Put` and post-overlay in `ApplyOverlay` | Verifies all values matched at `path` are unique using canonical value keys (`1` and `1.0` match identically; `CONSTRAINT_VIOLATION`) |
+| `sum-equals` | `path`, `target` (JSON number) | `DefinitionStore.Put`, `ValidateDefinition`, and post-overlay in `ApplyOverlays` | Sums all numeric values matched at `path` (supports array `*` and map `*`) via exact `math/big.Rat` arithmetic and checks equality with `target` (`CONSTRAINT_VIOLATION`) |
+| `unique-by` | `path` | `DefinitionStore.Put`, `ValidateDefinition`, and post-overlay in `ApplyOverlays` | Verifies all values matched at `path` are unique using canonical value keys (`1` and `1.0` match identically; `CONSTRAINT_VIOLATION`) |
+| `json-string` | `path` | `DefinitionStore.Put`, `ValidateDefinition`, and post-overlay in `ApplyOverlays` | Verifies every value matched at `path` (supports `*`) is a JSON string containing valid JSON (`CONSTRAINT_VIOLATION`) |
 | `ref-member-of` | `path`, `ref_path`, `target_path` | `BuildGraph` and post-overlay across effective specs in `Resolver.Resolve` | Verifies every value matched at `path` exists in the set matched at `target_path` inside the definition referenced at `ref_path` (skipped if an optional `ref_path` is omitted; `CONSTRAINT_VIOLATION`) |
 
 Registration rules (`KindRegistry.Register`):
 - `ref-member-of` requires `ref_path` (no `"*"` wildcards) to match a declared `ReferenceRule` on the same Kind (`KIND_INVALID`).
 - Unsupported `type` values or invalid/extraneous rule fields are rejected with `KIND_INVALID`.
+
+### 5.1 Custom Go Validator Hooks & Host Storage Adapters
+- **`KindRegistry.RegisterValidator(kindID, version, fn)`:** Registers pure, deterministic `SpecValidator` Go hooks per exact Kind version, executed in registration order on `ValidateDefinition`, `DefinitionStore.Put`, and post-overlay `Resolver.Resolve` (as well as Studio and `migrate/` validation). Plain Go errors are wrapped as `CONSTRAINT_VIOLATION`; `*engine.Error` values preserve their code and custom pointer path.
+- **`ValidateDefinition(registry, def)`:** Validates, canonicalizes, and computes `ContentHash` for an immutable `Snapshot` without requiring an in-memory `DefinitionStore` (for Postgres/Mongo-backed hosts).
+- **`SnapshotReader` & `NewCachedReader(base)`:** Read-only storage interface accepted by `BuildGraph`, `ValidateReferences`, and `Resolver` so hosts can load only reachable snapshots lazily per request with built-in request-scoped memoization.
+- **`PinDefinitionReferences`, `BindOverlayTarget`, `BindOverlayTargets`:** Explicit host-boundary helpers using a `VersionResolver(kind, id)` callback to pin omitted/empty versions before storage or graph resolution (`"latest"` remains disallowed).
 
 ---
 
@@ -253,7 +260,7 @@ All 30 structured error codes defined in [engine/errors.go](../engine/errors.go)
 | `REF_WRONG_KIND` | Reference `kind` does not match `ReferenceRule.TargetKind` |
 | `REF_WRONG_VERSION` | Logical `(kind, id)` exists in store, but exact requested `version` does not |
 | `GRAPH_CYCLE_DETECTED` | Cycle detected during `BuildGraph` traversal (error message includes cycle path) |
-| `CONSTRAINT_VIOLATION` | Definition (base or post-overlay) violates a declared `Kind.Spec.Constraints` rule (`sum-equals`, `unique-by`, or `ref-member-of`) |
+| `CONSTRAINT_VIOLATION` | Definition (base or post-overlay) violates a declared `Kind.Spec.Constraints` rule (`sum-equals`, `unique-by`, `json-string`, or `ref-member-of`) or a registered `SpecValidator` |
 
 ### Overlay
 | Code | Trigger |
@@ -280,3 +287,11 @@ All 30 structured error codes defined in [engine/errors.go](../engine/errors.go)
 | `MIGRATION_TARGET_MISMATCH` | Target Definition's `kind` or `kindVersion` does not match `Migration` `targetKind` / `fromKindVersion` |
 | `MIGRATION_STEP_FAILED` | Runtime step failure (target path collision, non-string `map-value`, overlay touching removed field, or refusal to write partial incompatible output) |
 | `MIGRATION_VERSION_CONFLICT` | Target `newVersion` or `newOverlayVersion` equals source version or destination snapshot/file already exists |
+
+### Expressions (`expr/`)
+| Code | Trigger |
+|---|---|
+| `EXPR_SYNTAX` | Empty expression, invalid token, unexpected trailing input, or malformed regex literal passed to `matches()` |
+| `EXPR_EVAL` | Runtime evaluation error (division/modulo by zero, invalid argument count, missing `param(...)` pointer) |
+| `EXPR_TYPE_MISMATCH` | Operand or function argument has incompatible JSON type (e.g., string + number, non-boolean condition) |
+| `EXPR_UNKNOWN_FUNC` | Call to an unregistered function identifier |

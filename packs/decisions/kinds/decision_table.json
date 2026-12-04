@@ -88,7 +88,7 @@
                 "field": { "type": "string", "minLength": 1 },
                 "op": {
                   "type": "string",
-                  "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains"]
+                  "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains", "starts_with", "ends_with", "matches", "not_matches"]
                 },
                 "value": {}
               },
@@ -101,9 +101,22 @@
                 "field": { "type": "string", "minLength": 1 },
                 "op": {
                   "type": "string",
-                  "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains"]
+                  "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains", "starts_with", "ends_with", "matches", "not_matches"]
                 },
                 "param": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["field", "op", "inputField"],
+              "properties": {
+                "field": { "type": "string", "minLength": 1 },
+                "op": {
+                  "type": "string",
+                  "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains", "starts_with", "ends_with", "matches", "not_matches"]
+                },
+                "inputField": { "type": "string", "minLength": 1 }
               },
               "additionalProperties": false
             },
