@@ -28,7 +28,9 @@ const (
 	CodeConstraintViolation = "CONSTRAINT_VIOLATION"
 
 	CodeOverlayInvalid              = "OVERLAY_INVALID"
+	// CodeOverlayStackingNotSupported is retained for backward compatibility; v1 allows ordered per-target stacking.
 	CodeOverlayStackingNotSupported = "OVERLAY_STACKING_NOT_SUPPORTED"
+	CodeOverlayDuplicate            = "OVERLAY_DUPLICATE"
 	CodeOverlayTargetMismatch       = "OVERLAY_TARGET_MISMATCH"
 	CodeOverlayScopeMismatch        = "OVERLAY_SCOPE_MISMATCH"
 	CodeOverlayPathNotAllowed       = "OVERLAY_PATH_NOT_ALLOWED"

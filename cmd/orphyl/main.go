@@ -181,7 +181,7 @@ func runResolve(args []string) error {
 	var scopePairs multiFlag
 	fs.Var(&scopePairs, "scope", "scope label key=value (repeatable, e.g. --scope region=eu)")
 	var overlayPaths multiFlag
-	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file (repeatable, max 1 per target definition)")
+	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file (repeatable; multiple overlays stack in order)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

@@ -20,7 +20,7 @@ func NewResolver(registry *KindRegistry, store *DefinitionStore) *Resolver {
 }
 
 // Resolve resolves root and all transitive dependencies for scope and explicit overlays
-// (at most one overlay per target definition in the resolved graph).
+// (multiple distinct overlays targeting the same definition stack in slice order; later wins).
 // Resolution is pure, deterministic, side-effect-free, and never mutates store snapshots.
 func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (ResolvedGraph, error) {
 	if r == nil || r.registry == nil || r.store == nil {
@@ -32,29 +32,35 @@ func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (Res
 		return ResolvedGraph{}, err
 	}
 
-	overlaysByTarget := make(map[string]Overlay, len(overlays))
+	overlaysByTarget := make(map[string][]Overlay, len(overlays))
+	seenByTarget := make(map[string]map[string]bool, len(overlays))
 	for _, ov := range overlays {
 		if err := ValidateOverlayEnvelope(ov); err != nil {
 			return ResolvedGraph{}, err
 		}
 		targetKey := ov.Spec.Target.String()
+		ovKey := fmt.Sprintf("Overlay/%s@%s", ov.Metadata.ID, ov.Metadata.Version)
 		if _, inGraph := graph.Nodes[targetKey]; !inGraph {
 			return ResolvedGraph{}, newError(
 				CodeOverlayTargetMismatch,
-				fmt.Sprintf("Overlay/%s@%s", ov.Metadata.ID, ov.Metadata.Version),
+				ovKey,
 				"/spec/target",
 				fmt.Sprintf("overlay target %s is not in resolved graph rooted at %s", targetKey, root.String()),
 			)
 		}
-		if _, dup := overlaysByTarget[targetKey]; dup {
+		if seenByTarget[targetKey] == nil {
+			seenByTarget[targetKey] = make(map[string]bool)
+		}
+		if seenByTarget[targetKey][ovKey] {
 			return ResolvedGraph{}, newError(
-				CodeOverlayStackingNotSupported,
-				targetKey,
-				"/spec/target",
-				fmt.Sprintf("overlay stacking is not supported: multiple overlays target %s", targetKey),
+				CodeOverlayDuplicate,
+				ovKey,
+				"/metadata",
+				fmt.Sprintf("duplicate overlay %s targeting %s", ovKey, targetKey),
 			)
 		}
-		overlaysByTarget[targetKey] = ov
+		seenByTarget[targetKey][ovKey] = true
+		overlaysByTarget[targetKey] = append(overlaysByTarget[targetKey], ov)
 	}
 
 	nodeKeys := make([]string, 0, len(graph.Nodes))
@@ -73,22 +79,19 @@ func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (Res
 		}
 
 		effectiveSpec := CloneBytes(snap.Definition.Spec)
-		var appliedPaths map[string]bool
-		var nodeOverlay *Overlay
+		var pathOrigins map[string]Overlay
 
-		if ov, hasOverlay := overlaysByTarget[key]; hasOverlay {
-			effectiveSpec, appliedPaths, err = ApplyOverlay(kind, compiled, snap, scope, ov)
+		if nodeOverlays := overlaysByTarget[key]; len(nodeOverlays) > 0 {
+			effectiveSpec, pathOrigins, err = ApplyOverlays(kind, compiled, snap, scope, nodeOverlays)
 			if err != nil {
 				return ResolvedGraph{}, err
 			}
 			if _, err := validateReferencesForSpec(r.store, kind, snap.Definition.Ref().String(), effectiveSpec); err != nil {
 				return ResolvedGraph{}, err
 			}
-			ovCopy := ov
-			nodeOverlay = &ovCopy
 		}
 
-		prov, err := BuildProvenance(snap.Definition.Ref(), effectiveSpec, nodeOverlay, appliedPaths)
+		prov, err := BuildProvenanceFromOrigins(snap.Definition.Ref(), effectiveSpec, pathOrigins)
 		if err != nil {
 			return ResolvedGraph{}, err
 		}

@@ -28,10 +28,10 @@ If repository code and `docs/handoff.md` conflict, identify and explain the conf
 
 Do not violate these unless explicitly approved by the project owner:
 
-- No arbitrary JSON merge; only declared override operations (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`).
-- No array overlay targets initially.
-- No deletion (`null`) semantics initially.
-- No overlay stacking (`>1` overlay targeting the same definition) or implicit overlay discovery.
+- No arbitrary JSON merge; only declared override operations (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`, `array-entry-upsert`, `array-entry-replace` by `keyField`).
+- Unkeyed array overlay targets remain disallowed.
+- Raw `null` deletion remains disallowed; explicit deletions require `allowRemove: true` and `{"$op": "remove"}`.
+- Ordered overlay stacking per target definition uses explicit caller slice order; implicit overlay discovery remains disallowed.
 - Exact versions everywhere (`latest` is disallowed); every `Definition` must pin `metadata.kindVersion`.
 - Immutable snapshots: released versions cannot be overwritten.
 - Atomic overlay application: an invalid overlay must never produce a partial result.

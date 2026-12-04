@@ -145,11 +145,20 @@ func TestMultiTargetOverlaysAndSameTargetStackingRejection(t *testing.T) {
 		}
 	})
 
-	t.Run("two overlays targeting the same definition still rejected", func(t *testing.T) {
+	t.Run("two distinct overlays targeting the same definition stack in slice order", func(t *testing.T) {
 		ovLim2 := ovLim
 		ovLim2.Metadata.ID = "ov-lim-2"
-		if _, err := resolver.Resolve(gwRef, scope, []engine.Overlay{ovLim, ovLim2}); !engine.HasCode(err, engine.CodeOverlayStackingNotSupported) {
-			t.Fatalf("expected %s, got %v", engine.CodeOverlayStackingNotSupported, err)
+		ovLim2.Spec.Changes = json.RawMessage(`{"rps":999}`)
+		res, err := resolver.Resolve(gwRef, scope, []engine.Overlay{ovLim, ovLim2})
+		if err != nil {
+			t.Fatalf("expected ordered stacking to succeed, got %v", err)
+		}
+		limNode := res.Definitions[limRef.String()]
+		if limNode.Provenance["/spec/rps"].Overlay != "ov-lim-2@1.0.0" {
+			t.Fatalf("expected winning overlay ov-lim-2@1.0.0 on /spec/rps, got %+v", limNode.Provenance["/spec/rps"])
+		}
+		if limNode.Provenance["/spec/enabled"].Overlay != "ov-lim@1.0.0" {
+			t.Fatalf("expected non-overridden /spec/enabled provenance from ov-lim@1.0.0, got %+v", limNode.Provenance["/spec/enabled"])
 		}
 	})
 
@@ -307,6 +316,73 @@ func TestDiffGraphsAndDefinitions(t *testing.T) {
 		}
 		if len(changes) != 1 || changes[0].Path != "/spec/nested/drop" || changes[0].Op != engine.DiffOpRemoved {
 			t.Fatalf("expected only /spec/nested/drop removal (with 1 == 1.0), got %+v", changes)
+		}
+	})
+
+	t.Run("DiffGraphs tracks stacked overlay removal and provenance", func(t *testing.T) {
+		reg := engine.NewKindRegistry()
+		k := engine.Kind{
+			APIVersion: engine.APIVersionV1, Kind: engine.KindType,
+			Metadata: engine.Metadata{ID: "cfg", Version: "1.0.0"},
+			Spec: engine.KindSpec{
+				Schema: json.RawMessage(`{
+					"type": "object",
+					"required": ["labels"],
+					"properties": {
+						"labels": {"type": "object", "additionalProperties": {"type": "string"}}
+					}
+				}`),
+				Overrides: []engine.OverrideRule{
+					{Path: "/labels", Operation: engine.OpMapEntryAddOrReplace, AdditionalProperties: true, AllowRemove: true},
+				},
+			},
+		}
+		if err := reg.Register(k); err != nil {
+			t.Fatal(err)
+		}
+		store := engine.NewDefinitionStore(reg)
+		def := engine.Definition{
+			APIVersion: engine.APIVersionV1, Kind: "cfg",
+			Metadata: engine.Metadata{ID: "app", Version: "1.0.0", KindVersion: "1.0.0"},
+			Spec:     json.RawMessage(`{"labels":{"keep":"a","drop":"b"}}`),
+		}
+		if _, err := store.Put(def); err != nil {
+			t.Fatal(err)
+		}
+		res := engine.NewResolver(reg, store)
+		gBase, err := res.Resolve(def.Ref(), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		scope := engine.Scope{"env": "prod", "region": "eu"}
+		gOver, err := res.Resolve(def.Ref(), scope, []engine.Overlay{
+			{
+				APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
+				Metadata: engine.Metadata{ID: "ov-1", Version: "1.0.0"},
+				Spec:     engine.OverlaySpec{Target: def.Ref(), Scope: engine.Scope{"env": "prod"}, Changes: json.RawMessage(`{"labels":{"drop":{"$op":"remove"}}}`)},
+			},
+			{
+				APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
+				Metadata: engine.Metadata{ID: "ov-2", Version: "1.0.0"},
+				Spec:     engine.OverlaySpec{Target: def.Ref(), Scope: engine.Scope{"region": "eu"}, Changes: json.RawMessage(`{"labels":{"added":"c"}}`)},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		diff, err := engine.DiffGraphs(gBase, gOver)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !diff.Changed || len(diff.Nodes) != 1 || len(diff.Nodes[0].FieldChanges) != 2 {
+			t.Fatalf("expected 1 node with 2 field changes (added+removed), got %+v", diff)
+		}
+		fc := diff.Nodes[0].FieldChanges
+		if fc[0].Path != "/spec/labels/added" || fc[0].Op != engine.DiffOpAdded || fc[0].AfterSource.Overlay != "ov-2@1.0.0" {
+			t.Fatalf("unexpected added field diff: %+v", fc[0])
+		}
+		if fc[1].Path != "/spec/labels/drop" || fc[1].Op != engine.DiffOpRemoved || fc[1].BeforeSource.Source != engine.ProvenanceSourceBase {
+			t.Fatalf("unexpected removed field diff: %+v", fc[1])
 		}
 	})
 }
