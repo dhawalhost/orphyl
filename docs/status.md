@@ -76,6 +76,11 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Supported 4 deterministic hit policies (`first`, `unique`, `priority`, `collect`), nested `all`/`any`/`not` conditions, 11 operators (`eq`, `neq`, `gt`, `gte`, `lt`, `lte`, `in`, `not_in`, `contains`, `exists`, `not_exists`) using exact `math/big.Rat`, static `Validate(graph)`, and runtime `Evaluate` traces linked to Orphyl parameter `Provenance`.
 - Wired `orphyl evaluate` CLI subcommand and Studio `POST /api/v1/decisions/evaluate` + interactive **Decision Playground** tab.
 
+### 10. Overlay v1 (`ApplyOverlays`, Explicit Deletion, Keyed Arrays)
+- Added ordered per-target overlay stacking (`ApplyOverlays` in `engine/overlay.go` and `Resolver.Resolve` in `engine/resolver.go`), with deterministic per-path attribution to the winning overlay, base provenance restoration, duplicate overlay detection (`OVERLAY_DUPLICATE`), and final composed schema/reference/constraint validation.
+- Added opt-in explicit removal (`allowRemove: true` + `{"$op": "remove"}`) on scalars, map entries, and keyed-array entries while keeping raw `null` deletion blocked (`OVERLAY_DELETION_NOT_ALLOWED`).
+- Added keyed-array override operations (`array-entry-upsert`, `array-entry-replace` with `keyField`) and updated Studio (`OverlayView` + `ResolveView` stack badges), CLI usage, and docs.
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)
@@ -85,7 +90,7 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 3. **No-op Override Provenance:** An overlay setting a path to the exact same value as the base snapshot retains `source: "base"`.
 4. **Cycle Policy:** All cycles in the definition graph are rejected (`GRAPH_CYCLE_DETECTED`).
 5. **External `$ref` Blocking:** Kind schemas must be self-contained (`SCHEMA_EXTERNAL_REF_BLOCKED`).
-6. **Per-Target Explicit Overlay:** At most 1 explicit overlay per target definition in a resolved graph; stacking multiple overlays onto the same definition, array patching, deletion (`null`), and `latest` refs are rejected in v0.
+6. **Explicit Overlay Composition (v1):** Overlay selection stays explicit (zero implicit discovery), and `latest` versions remain rejected. Distinct overlays targeting the same definition compose in ordered caller slice precedence (`ApplyOverlays` / `Resolver.Resolve`), with explicit `{"$op": "remove"}` deletions (when `allowRemove: true`) and keyed-array patching (`array-entry-upsert` / `array-entry-replace` with `keyField`). Raw `null` deletion remains rejected.
 7. **Public Flat Package Layout:** Core lives in public `engine/` and `pack/` packages (rather than `internal/`) so external host Go applications can embed `github.com/dhawalhost/orphyl` directly.
 8. **Two-Tier Architecture (Standalone Core + Modular Platform):** `engine/` stays domain-agnostic, pure, and embeddable with strict one-way dependencies (`engine/` never imports higher-level runtimes). Higher-level capabilities (Dynamic UI, Rules/Decisions, Expressions, Transforms, Templates, Workflows, Registry/Control Plane) are planned as optional modular layers built _on top of_ Core per [platform-architecture.md](platform-architecture.md), sequenced after Core hardening (semantic constraints, diff, lifecycle).
 9. **Dimension-Agnostic `Scope` Labels (`map[string]string`):** `engine.Scope` and `engine.Provenance.Scope` use arbitrary validated key-value labels (e.g., `{"region": "eu", "plan": "pro"}` or `{"tenant": "acme", "environment": "prod"}`) rather than hardcoded `Tenant`/`Environment` fields, preserving full JSON compatibility with existing `tenant`/`environment` overlays while supporting any scoping dimension.

@@ -21,12 +21,16 @@ export interface ReferenceRule {
 export type OverrideOperation =
   | "replace-scalar"
   | "map-entry-add-or-replace"
-  | "map-entry-replace";
+  | "map-entry-replace"
+  | "array-entry-upsert"
+  | "array-entry-replace";
 
 export interface OverrideRule {
   path: string;
   operation: OverrideOperation;
   additionalProperties?: boolean;
+  allowRemove?: boolean;
+  keyField?: string;
   min?: number;
   max?: number;
 }

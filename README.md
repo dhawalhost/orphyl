@@ -11,7 +11,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Pack-driven Kind registration** (`KindRegistry`): JSON Schema (Draft 2020-12) compilation, external `$ref` blocking, reference rules, override policies, and multi-version Kind coexistence.
 - **Immutable Definition snapshots** (`DefinitionStore`): Exact `kind/id@version` identity, canonical SHA-256 content hash, and required explicit Kind schema version pinning (`metadata.kindVersion`).
 - **Typed References & Dependency Graph** (`BuildGraph`): Exact version reference validation, cycle detection with cycle path reporting, and deterministic topological dependency order.
-- **Constrained Per-Target Overlay Composition** (`Resolver`): Explicit scope-labeled overlays (`key=value` dimensions such as `tenant`, `environment`, `region`, `plan`; at most 1 overlay per target definition; zero stacking), declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`) with `min`/`max` bounds, atomic failure, and final schema + reference + constraint validation.
+- **Constrained Overlay Composition** (`Resolver`): Explicit scope-labeled overlays (`key=value` dimensions such as `tenant`, `environment`, `region`, `plan`; ordered per-target stacking), declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`, `array-entry-upsert`, `array-entry-replace` by `keyField`) with `min`/`max` bounds and opt-in `allowRemove` (`{"$op": "remove"}`), atomic failure, and final schema + reference + constraint validation.
 - **Declarative Semantic Constraints** (`Kind.Spec.Constraints`): Domain-agnostic `sum-equals` (exact `big.Rat`), `unique-by`, and cross-definition `ref-member-of` rules.
 - **Effective Provenance & Deterministic `diff`** (`BuildProvenance`, `DiffGraphs`): Canonical per-definition RFC 6901 JSON Pointer provenance inside `ResolvedDefinition.Provenance`, plus deterministic structural and provenance diffing across versions or tenant overlays.
 - **Explicit Version Migration** (`migrate/` + `orphyl migrate`): Declarative Kind version upgrades (`rename-field`, `set-default`, `remove-field`, `map-value`) generating new immutable snapshots, overlay compatibility checks, and downstream dependent impact lists without mutating existing graphs.
@@ -25,7 +25,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 3. **No-op Override Provenance:** If an overlay sets a path to the exact same value as the base snapshot, effective provenance retains `source: "base"`.
 4. **Cycle Policy:** All cycles in the definition graph are rejected (`GRAPH_CYCLE_DETECTED`).
 5. **External `$ref` Blocking:** Kind schemas must be self-contained; external network/filesystem `$ref` resolution is blocked (`SCHEMA_EXTERNAL_REF_BLOCKED`).
-6. **Per-Target Explicit Overlay:** At most 1 overlay per target definition in a resolved graph; stacking multiple overlays on the same target, array patching, deletion (`null`), and `latest` versions are explicitly rejected in v0.
+6. **Explicit Ordered Overlays (Overlay v1):** Implicit overlay discovery and `latest` versions remain rejected; distinct overlays stack in explicit caller order, deletions require `allowRemove: true` + `{"$op": "remove"}` (raw `null` stays rejected), and arrays support keyed patching via `keyField`.
 
 ## CLI Quickstart (`orphyl`)
 

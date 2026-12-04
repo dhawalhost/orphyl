@@ -114,34 +114,38 @@ All Orphyl artifacts share `apiVersion: "config/v1"` (`engine.APIVersionV1`).
 
 ## 4. Override Policy & Overlay Semantics
 
-### 4.1 Resolution Constraints (v0)
-- `Resolver.Resolve(root, scope, overlays)` accepts `0` or more explicit overlays, with **at most 1 overlay per target definition** in the resolved graph. Supplying multiple overlays targeting the same definition fails with `OVERLAY_STACKING_NOT_SUPPORTED`.
+### 4.1 Resolution Constraints (Overlay v1)
+- `Resolver.Resolve(root, scope, overlays)` accepts `0` or more explicit overlays. Distinct overlays targeting the same definition compose in **caller slice order** (`overlays[0]` first, later overlays override earlier ones per path). Supplying duplicate identical overlay instances (`Overlay/<id>@<version>`) targeting the same definition fails with `OVERLAY_DUPLICATE`.
 - No implicit overlay discovery is performed.
 - For each overlay provided:
   - `ov.Spec.Target` must match a node in the resolved graph rooted at `root` (`OVERLAY_TARGET_MISMATCH`).
   - Every key `k` in `ov.Spec.Scope` must match `scope[k] == ov.Spec.Scope[k]` (`OVERLAY_SCOPE_MISMATCH`).
-- Order of `overlays` in the slice has no effect on output; evaluation runs in deterministic sorted node key order.
+- Per-target evaluation runs across nodes in deterministic sorted key order; within a single node, overlays apply sequentially in caller slice order. Effective provenance attributes each path to the **last overlay that changed it** (restoring a value back to the base snapshot reverts provenance to `source: "base"`).
 
 ### 4.2 `OverrideRule` Operations & Registration Rules
-Every `OverrideRule` in `Kind.Spec.Overrides` specifies a non-empty RFC 6901 `path` inside `spec` (no root `""`, no `"*"` array wildcards) and one `operation`:
+Every `OverrideRule` in `Kind.Spec.Overrides` specifies a non-empty RFC 6901 `path` inside `spec` (no root `""`, no `"*"` array wildcards), one `operation`, and optional `allowRemove: true` (allowing explicit deletion via `{"$op": "remove"}`):
 
 - Duplicate `path` entries and overlapping ancestor/descendant `OverrideRule` paths are rejected at `KindRegistry.Register` time (`KIND_INVALID`).
 - `OverrideRule` paths cannot overlap any declared `ReferenceRule` path (`KIND_INVALID`), preventing overlays from mutating graph edges.
 - Finite `min`/`max` bounds are only valid on `replace-scalar` (`KIND_INVALID` otherwise) and are evaluated using exact `math/big.Rat` arithmetic.
 - `additionalProperties: true` is only valid on `map-entry-add-or-replace` (`KIND_INVALID` otherwise).
+- `keyField` is required (non-empty without whitespace, not `"$op"`) on `array-entry-upsert` / `array-entry-replace`, and forbidden on all other operations (`KIND_INVALID` otherwise).
 
-| Operation | Allowed Target in Base | Allowed Change Value | Adding Missing Keys | Extra Constraints |
+| Operation | Allowed Target in Base | Allowed Change Value | Adding Missing Entries | Extra Constraints |
 |---|---|---|---|---|
-| `replace-scalar` | Existing scalar (`string`, `number`, `bool`) | Scalar (`string`, `number`, `bool`) | Not allowed (`OVERLAY_PATH_NOT_ALLOWED`) | Optional finite `min` / `max` numeric bounds via exact `big.Rat` (`OVERLAY_CONSTRAINT_VIOLATION`) |
-| `map-entry-add-or-replace` | Existing JSON object (map) | Non-empty JSON object of scalar entries | Allowed only when rule has `additionalProperties: true` (`OVERLAY_ADD_NOT_ALLOWED` otherwise) | Nested objects & arrays inside entries rejected |
-| `map-entry-replace` | Existing JSON object (map) | Non-empty JSON object of scalar entries | Never allowed (`OVERLAY_ADD_NOT_ALLOWED`) | Nested objects & arrays inside entries rejected |
+| `replace-scalar` | Existing scalar (`string`, `number`, `bool`) | Scalar (`string`, `number`, `bool`), or `{"$op": "remove"}` when `allowRemove: true` | Not allowed (`OVERLAY_PATH_NOT_ALLOWED`) | Optional finite `min` / `max` numeric bounds via exact `big.Rat` (`OVERLAY_CONSTRAINT_VIOLATION`) |
+| `map-entry-add-or-replace` | Existing JSON object (map) | Non-empty JSON object of scalar entries or `{"$op": "remove"}` entries (when `allowRemove: true`) | Allowed only when rule has `additionalProperties: true` (`OVERLAY_ADD_NOT_ALLOWED` otherwise) | Nested non-directive objects & arrays inside entries rejected |
+| `map-entry-replace` | Existing JSON object (map) | Non-empty JSON object of scalar entries or `{"$op": "remove"}` entries (when `allowRemove: true`) | Never allowed for new keys (`OVERLAY_ADD_NOT_ALLOWED`) | Nested non-directive objects & arrays inside entries rejected |
+| `array-entry-upsert` | Existing JSON array of objects containing scalar `keyField` | Non-empty JSON array of entry objects keyed by `keyField` (or `{"<keyField>": ..., "$op": "remove"}` when `allowRemove: true`) | New entries appended cleanly | Duplicate keys within a single patch fail (`OVERLAY_INVALID`) |
+| `array-entry-replace` | Existing JSON array of objects containing scalar `keyField` | Non-empty JSON array of existing entry objects keyed by `keyField` (or `{"<keyField>": ..., "$op": "remove"}` when `allowRemove: true`) | Never allowed for new keys (`OVERLAY_ADD_NOT_ALLOWED`) | Duplicate keys within a single patch fail (`OVERLAY_INVALID`) |
 
-### 4.3 Prohibited Overlay Constructs (v0)
-- Any `null` value in `changes` or map entries → `OVERLAY_DELETION_NOT_ALLOWED`.
-- Any JSON array in `changes` or map entries, or `"*"` in override rule paths → `OVERLAY_ARRAY_NOT_ALLOWED`.
+### 4.3 Prohibited Overlay Constructs & Final Atomic Validation
+- Raw `null` deletion in `changes` or map entries → `OVERLAY_DELETION_NOT_ALLOWED` (use explicit `{"$op": "remove"}` with `allowRemove: true` instead).
+- Unkeyed JSON array targets in `changes`, JSON arrays as map entry values, or `"*"` in override rule paths → `OVERLAY_ARRAY_NOT_ALLOWED`.
+- Deletion (`{"$op": "remove"}`) when `allowRemove` is `false` → `OVERLAY_DELETION_NOT_ALLOWED`.
 - Any path not matching a declared `OverrideRule` (or object prefix leading to one) → `OVERLAY_PATH_NOT_ALLOWED`.
-- Any empty object in `changes` → `OVERLAY_EMPTY_CHANGES`.
-- Post-overlay `effectiveSpec` is canonicalized, re-validated against the pinned Kind's JSON Schema (`SCHEMA_VALIDATION_FAILED`), and re-validated for typed references (`validateReferencesForSpec`). Failure aborts atomically.
+- Any empty object or array change in `changes` → `OVERLAY_EMPTY_CHANGES`.
+- Post-stack `effectiveSpec` is canonicalized, re-validated against the pinned Kind's JSON Schema (`SCHEMA_VALIDATION_FAILED`), local semantic constraints (`CONSTRAINT_VIOLATION`), typed references (`validateReferencesForSpec`), and graph constraints. Failure aborts atomically.
 
 ---
 
@@ -220,7 +224,7 @@ The `migrate` package provides declarative, deterministic upgrades from `fromKin
 
 ## 9. Error Code Reference
 
-All 29 structured error codes defined in [engine/errors.go](../engine/errors.go), plus 5 migration error codes defined in [migrate/types.go](../migrate/types.go) (returned via `*engine.Error`):
+All 30 structured error codes defined in [engine/errors.go](../engine/errors.go), plus 5 migration error codes defined in [migrate/types.go](../migrate/types.go) (returned via `*engine.Error`):
 
 ### Kind & Schema
 | Code | Trigger |
@@ -254,15 +258,16 @@ All 29 structured error codes defined in [engine/errors.go](../engine/errors.go)
 ### Overlay
 | Code | Trigger |
 |---|---|
-| `OVERLAY_INVALID` | Malformed `Overlay` envelope, missing metadata/scope, `"latest"` overlay version, or non-object `changes` |
-| `OVERLAY_STACKING_NOT_SUPPORTED` | Passing more than 1 overlay to `Resolver.Resolve` |
+| `OVERLAY_INVALID` | Malformed `Overlay` envelope, missing metadata/scope, `"latest"` overlay version, duplicate array keys, invalid remove directive, or non-object `changes` |
+| `OVERLAY_DUPLICATE` | Passing the exact same `Overlay/<id>@<version>` more than once for the same target definition |
+| `OVERLAY_STACKING_NOT_SUPPORTED` | Legacy constant kept for API compatibility (v1 allows ordered stacking of distinct overlays per target) |
 | `OVERLAY_TARGET_MISMATCH` | Overlay `spec.target` does not match base snapshot or is not in the resolved graph |
-| `OVERLAY_SCOPE_MISMATCH` | Overlay `spec.scope.tenant` or `environment` does not match requested resolution `Scope` |
-| `OVERLAY_PATH_NOT_ALLOWED` | Overlay change targets a path not declared in `Kind.Spec.Overrides`, or `replace-scalar` targets a missing base field |
-| `OVERLAY_UNSUPPORTED_OP` | `OverrideRule.Operation` is not one of the three v0 operations |
-| `OVERLAY_ADD_NOT_ALLOWED` | Map overlay attempts to add a new key under `map-entry-replace` or when `additionalProperties` is `false` |
-| `OVERLAY_ARRAY_NOT_ALLOWED` | Overlay targets/provides a JSON array, or an `OverrideRule` path contains `"*"` |
-| `OVERLAY_DELETION_NOT_ALLOWED` | Overlay sets a field or map entry to `null` |
+| `OVERLAY_SCOPE_MISMATCH` | One or more labels in overlay `spec.scope` do not match requested resolution `Scope` |
+| `OVERLAY_PATH_NOT_ALLOWED` | Overlay change targets a path not declared in `Kind.Spec.Overrides`, or targets/removes a missing base field/entry |
+| `OVERLAY_UNSUPPORTED_OP` | `OverrideRule.Operation` or `$op` directive is unsupported |
+| `OVERLAY_ADD_NOT_ALLOWED` | Map or keyed-array overlay attempts to add a new entry under replace-only rule or when `additionalProperties` is `false` |
+| `OVERLAY_ARRAY_NOT_ALLOWED` | Unkeyed JSON array target/value in overlay, or `"*"` in an `OverrideRule` path |
+| `OVERLAY_DELETION_NOT_ALLOWED` | Raw `null` deletion or `{"$op": "remove"}` used where `allowRemove` is `false` |
 | `OVERLAY_EMPTY_CHANGES` | `spec.changes` or a nested change object/map is `{}` |
 | `OVERLAY_CONSTRAINT_VIOLATION` | Numeric `replace-scalar` value violates `OverrideRule.Min` or `OverrideRule.Max` |
 | `OVERLAY_TYPE_MISMATCH` | Scalar vs. object mismatch, nested object inside map entry, or non-numeric value for `min`/`max` constrained rule |

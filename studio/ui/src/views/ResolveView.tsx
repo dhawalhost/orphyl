@@ -104,7 +104,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
           Graph, Resolution &amp; Provenance
         </h1>
         <p className="text-sm text-slate-500">
-          Inspect exact-version DAG edges, compose non-stacking scoped overlays,
+          Inspect exact-version DAG edges, compose ordered stacked overlays,
           and audit RFC 6901 leaf provenance.
         </p>
       </div>
@@ -148,7 +148,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
             Explicit Overlays in Workspace
           </h2>
           <span className="text-xs text-slate-500">
-            At most 1 overlay per target definition
+            Click order defines stack precedence (later overrides earlier per path)
           </span>
         </div>
         {workspace.overlays.length === 0 ? (
@@ -160,6 +160,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
             {workspace.overlays.map((o) => {
               const targetStr = `${o.target.kind}/${o.target.id}@${o.target.version}`;
               const scopeSummary = formatScope(o.scope);
+              const orderIdx = selectedOverlays.indexOf(o.key);
               return (
                 <label
                   key={o.key}
@@ -167,13 +168,20 @@ export function ResolveView({ workspace }: ResolveViewProps) {
                 >
                   <input
                     type="checkbox"
-                    checked={selectedOverlays.includes(o.key)}
+                    checked={orderIdx >= 0}
                     onChange={() => toggleOverlay(o.key, o.scope)}
                     className="mt-0.5 h-4 w-4 accent-blue-700"
                   />
-                  <div className="min-w-0">
-                    <div className="truncate font-mono text-xs font-semibold text-slate-800">
-                      {o.key}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="truncate font-mono text-xs font-semibold text-slate-800">
+                        {o.key}
+                      </span>
+                      {orderIdx >= 0 && (
+                        <span className="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
+                          #{orderIdx + 1}
+                        </span>
+                      )}
                     </div>
                     <div className="truncate text-xs text-slate-500">
                       target: <span className="font-mono">{targetStr}</span> |{" "}

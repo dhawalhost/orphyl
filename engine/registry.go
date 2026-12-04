@@ -172,9 +172,20 @@ func validateOverrideRule(artifact, pathPrefix string, rule OverrideRule) ([]str
 		}
 	}
 	switch rule.Operation {
-	case OpReplaceScalar, OpMapEntryAddOrReplace, OpMapEntryReplace:
+	case OpReplaceScalar, OpMapEntryAddOrReplace, OpMapEntryReplace, OpArrayEntryUpsert, OpArrayEntryReplace:
 	default:
 		return nil, newError(CodeOverlayUnsupportedOp, artifact, pathPrefix+"/operation", fmt.Sprintf("unsupported override operation %q", rule.Operation))
+	}
+	if rule.Operation == OpArrayEntryUpsert || rule.Operation == OpArrayEntryReplace {
+		trimmedKey := strings.TrimSpace(rule.KeyField)
+		if trimmedKey == "" || trimmedKey != rule.KeyField || strings.ContainsAny(rule.KeyField, " \t\r\n") {
+			return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/keyField", fmt.Sprintf("%s requires non-empty keyField without whitespace", rule.Operation))
+		}
+		if rule.KeyField == "$op" {
+			return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/keyField", "override rule keyField cannot be reserved keyword \"$op\"")
+		}
+	} else if rule.KeyField != "" {
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/keyField", fmt.Sprintf("keyField is only valid with %q or %q", OpArrayEntryUpsert, OpArrayEntryReplace))
 	}
 	if rule.Min != nil || rule.Max != nil {
 		if rule.Operation != OpReplaceScalar {

@@ -33,6 +33,7 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
   const [changes, setChanges] = useState<Record<string, unknown>>({});
   const [activeRules, setActiveRules] = useState<Record<string, boolean>>({});
   const [newKeyDraft, setNewKeyDraft] = useState<Record<string, { key: string; val: string }>>({});
+  const [arrayDrafts, setArrayDrafts] = useState<Record<string, { text: string; error?: string }>>({});
   const [dryRunResult, setDryRunResult] = useState<OverlayAuthorResponse | null>(null);
   const [banner, setBanner] = useState<{ kind: "error" | "success"; message: string } | null>(null);
 
@@ -54,6 +55,7 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
   useEffect(() => {
     setChanges({});
     setActiveRules({});
+    setArrayDrafts({});
     setDryRunResult(null);
     setBanner(null);
   }, [targetRef]);
@@ -61,6 +63,9 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
   function toggleRule(rule: OverrideRule, checked: boolean) {
     const tokens = parsePointer(rule.path);
     const baseVal = getAtTokens(defItem?.definition.spec ?? {}, tokens);
+    const isArrayOp =
+      rule.operation === "array-entry-upsert" ||
+      rule.operation === "array-entry-replace";
     setActiveRules((prev) => ({ ...prev, [rule.path]: checked }));
     if (checked) {
       const seed =
@@ -68,10 +73,25 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
           ? cloneJSON(baseVal)
           : rule.operation === "replace-scalar"
             ? ""
-            : {};
+            : isArrayOp
+              ? []
+              : {};
       setChanges((prev) => setAtTokens(prev, tokens, seed));
+      if (isArrayOp) {
+        setArrayDrafts((prev) => ({
+          ...prev,
+          [rule.path]: { text: JSON.stringify(seed, null, 2) },
+        }));
+      }
     } else {
       setChanges((prev) => deleteAtTokens(prev, tokens));
+      if (isArrayOp) {
+        setArrayDrafts((prev) => {
+          const next = { ...prev };
+          delete next[rule.path];
+          return next;
+        });
+      }
     }
   }
 
@@ -198,6 +218,20 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
               if (rule.operation === "map-entry-add-or-replace") {
                 bounds.push(`add keys: ${Boolean(rule.additionalProperties)}`);
               }
+              if (rule.keyField) {
+                bounds.push(`keyField: ${rule.keyField}`);
+              }
+              if (rule.allowRemove) {
+                bounds.push("allowRemove: true");
+              }
+
+              const isRemoveObj = (v: unknown) =>
+                Boolean(
+                  v &&
+                    typeof v === "object" &&
+                    !Array.isArray(v) &&
+                    (v as Record<string, unknown>).$op === "remove",
+                );
 
               return (
                 <div
@@ -227,63 +261,153 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                   {enabled && (
                     <div className="mt-2.5">
                       {rule.operation === "replace-scalar" ? (
-                        Array.isArray(scalarSchema?.enum) ? (
-                          <select
-                            value={String(curVal ?? baseVal ?? "")}
-                            onChange={(e) =>
-                              setChanges((prev) =>
-                                setAtTokens(prev, tokens, e.target.value),
-                              )
-                            }
-                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm"
-                          >
-                            {scalarSchema.enum.map((ev) => (
-                              <option key={String(ev)} value={String(ev)}>
-                                {String(ev)}
-                              </option>
-                            ))}
-                          </select>
-                        ) : scalarSchema?.type === "boolean" ? (
-                          <input
-                            type="checkbox"
-                            checked={Boolean(curVal ?? baseVal)}
-                            onChange={(e) =>
-                              setChanges((prev) =>
-                                setAtTokens(prev, tokens, e.target.checked),
-                              )
-                            }
-                            className="h-4 w-4 accent-blue-700"
-                          />
-                        ) : (
-                          <input
-                            type={
-                              typeof baseVal === "number" ||
-                              scalarSchema?.type === "integer" ||
-                              scalarSchema?.type === "number" ||
-                              rule.min !== undefined ||
-                              rule.max !== undefined
-                                ? "number"
-                                : "text"
-                            }
-                            value={String(curVal ?? baseVal ?? "")}
-                            onChange={(e) => {
-                              const isNum =
+                        <div className="flex flex-col gap-2">
+                          {isRemoveObj(curVal) ? (
+                            <div className="flex items-center justify-between rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
+                              <span className="font-mono font-semibold">
+                                {'{"$op": "remove"}'} (removes scalar field)
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setChanges((prev) =>
+                                    setAtTokens(prev, tokens, cloneJSON(baseVal ?? "")),
+                                  )
+                                }
+                                className="rounded border border-amber-300 bg-white px-2 py-0.5 font-medium text-amber-800 hover:bg-amber-100"
+                              >
+                                Restore Value
+                              </button>
+                            </div>
+                          ) : Array.isArray(scalarSchema?.enum) ? (
+                            <select
+                              value={String(curVal ?? baseVal ?? "")}
+                              onChange={(e) =>
+                                setChanges((prev) =>
+                                  setAtTokens(prev, tokens, e.target.value),
+                                )
+                              }
+                              className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm"
+                            >
+                              {scalarSchema.enum.map((ev) => (
+                                <option key={String(ev)} value={String(ev)}>
+                                  {String(ev)}
+                                </option>
+                              ))}
+                            </select>
+                          ) : scalarSchema?.type === "boolean" ? (
+                            <input
+                              type="checkbox"
+                              checked={Boolean(curVal ?? baseVal)}
+                              onChange={(e) =>
+                                setChanges((prev) =>
+                                  setAtTokens(prev, tokens, e.target.checked),
+                                )
+                              }
+                              className="h-4 w-4 accent-blue-700"
+                            />
+                          ) : (
+                            <input
+                              type={
                                 typeof baseVal === "number" ||
                                 scalarSchema?.type === "integer" ||
                                 scalarSchema?.type === "number" ||
                                 rule.min !== undefined ||
-                                rule.max !== undefined;
-                              setChanges((prev) =>
-                                setAtTokens(
-                                  prev,
-                                  tokens,
-                                  isNum ? Number(e.target.value) : e.target.value,
-                                ),
-                              );
+                                rule.max !== undefined
+                                  ? "number"
+                                  : "text"
+                              }
+                              value={String(curVal ?? baseVal ?? "")}
+                              onChange={(e) => {
+                                const isNum =
+                                  typeof baseVal === "number" ||
+                                  scalarSchema?.type === "integer" ||
+                                  scalarSchema?.type === "number" ||
+                                  rule.min !== undefined ||
+                                  rule.max !== undefined;
+                                setChanges((prev) =>
+                                  setAtTokens(
+                                    prev,
+                                    tokens,
+                                    isNum ? Number(e.target.value) : e.target.value,
+                                  ),
+                                );
+                              }}
+                              className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono"
+                            />
+                          )}
+                          {rule.allowRemove && !isRemoveObj(curVal) && (
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setChanges((prev) =>
+                                    setAtTokens(prev, tokens, { $op: "remove" }),
+                                  )
+                                }
+                                className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100"
+                              >
+                                Set {"{\"$op\": \"remove\"}"}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ) : rule.operation === "array-entry-upsert" ||
+                        rule.operation === "array-entry-replace" ? (
+                        <div className="flex flex-col gap-1.5">
+                          <textarea
+                            rows={6}
+                            value={
+                              arrayDrafts[rule.path]?.text ??
+                              JSON.stringify(curVal ?? [], null, 2)
+                            }
+                            placeholder={`[{"${rule.keyField ?? "id"}": "entry-1", ...}${
+                              rule.allowRemove
+                                ? `, {"${rule.keyField ?? "id"}": "old-entry", "$op": "remove"}`
+                                : ""
+                            }]`}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              try {
+                                const parsed = JSON.parse(raw);
+                                if (!Array.isArray(parsed)) {
+                                  setArrayDrafts((prev) => ({
+                                    ...prev,
+                                    [rule.path]: {
+                                      text: raw,
+                                      error: "Must be a JSON array of keyed objects",
+                                    },
+                                  }));
+                                  return;
+                                }
+                                setArrayDrafts((prev) => ({
+                                  ...prev,
+                                  [rule.path]: { text: raw },
+                                }));
+                                setChanges((prev) =>
+                                  setAtTokens(prev, tokens, parsed),
+                                );
+                              } catch {
+                                setArrayDrafts((prev) => ({
+                                  ...prev,
+                                  [rule.path]: { text: raw, error: "Invalid JSON" },
+                                }));
+                              }
                             }}
-                            className="w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono"
+                            className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs font-mono"
                           />
-                        )
+                          {arrayDrafts[rule.path]?.error && (
+                            <span className="text-[11px] font-medium text-red-600">
+                              {arrayDrafts[rule.path]?.error}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-slate-500">
+                            Matched by <code className="font-mono">{rule.keyField}</code>
+                            {rule.allowRemove
+                              ? `; use {"${rule.keyField}": "...", "$op": "remove"} to delete.`
+                              : "."}
+                          </span>
+                        </div>
                       ) : (
                         <div className="flex flex-col gap-2">
                           {Object.entries(
@@ -291,31 +415,60 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                               ? curVal
                               : {}) as Record<string, unknown>,
                           ).map(([ek, ev]) => {
+                            const markedRemove = isRemoveObj(ev);
                             const isNum =
                               typeof ev === "number" ||
                               typeof (baseVal as Record<string, unknown> | undefined)?.[ek] === "number";
                             return (
                               <div
                                 key={ek}
-                                className="grid grid-cols-[1fr_1fr_auto] items-center gap-2"
+                                className="grid grid-cols-[1fr_1fr_auto_auto] items-center gap-2"
                               >
                                 <code className="text-xs text-slate-700">{ek}</code>
-                                <input
-                                  type={isNum ? "number" : "text"}
-                                  value={String(ev ?? "")}
-                                  onChange={(e) => {
-                                    const nextMap = {
-                                      ...((curVal as Record<string, unknown>) ?? {}),
-                                      [ek]: isNum
-                                        ? Number(e.target.value)
-                                        : e.target.value,
-                                    };
-                                    setChanges((prev) =>
-                                      setAtTokens(prev, tokens, nextMap),
-                                    );
-                                  }}
-                                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-mono"
-                                />
+                                {markedRemove ? (
+                                  <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-xs font-mono text-amber-800">
+                                    {"{\"$op\": \"remove\"}"}
+                                  </span>
+                                ) : (
+                                  <input
+                                    type={isNum ? "number" : "text"}
+                                    value={String(ev ?? "")}
+                                    onChange={(e) => {
+                                      const nextMap = {
+                                        ...((curVal as Record<string, unknown>) ?? {}),
+                                        [ek]: isNum
+                                          ? Number(e.target.value)
+                                          : e.target.value,
+                                      };
+                                      setChanges((prev) =>
+                                        setAtTokens(prev, tokens, nextMap),
+                                      );
+                                    }}
+                                    className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-mono"
+                                  />
+                                )}
+                                {rule.allowRemove ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const baseMapVal = (baseVal as Record<string, unknown> | undefined)?.[ek];
+                                      const nextMap = {
+                                        ...((curVal as Record<string, unknown>) ?? {}),
+                                        [ek]: markedRemove
+                                          ? (baseMapVal ?? "")
+                                          : { $op: "remove" },
+                                      };
+                                      setChanges((prev) =>
+                                        setAtTokens(prev, tokens, nextMap),
+                                      );
+                                    }}
+                                    className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800 hover:bg-amber-100"
+                                  >
+                                    {markedRemove ? "Undo" : "Remove"}
+                                  </button>
+                                ) : (
+                                  <span />
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -406,9 +559,9 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
           <div className="mt-1 flex items-start gap-2 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600">
             <Lock className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
             <span>
-              <strong>Protected by Core v0 Policy:</strong> Typed references (
+              <strong>Protected by Core Policy:</strong> Typed references (
               <code className="font-mono">{refPaths.join(", ") || "none"}</code>
-              ), arrays, deletions (<code className="font-mono">null</code>), and
+              ), unkeyed arrays, raw <code className="font-mono">null</code> deletions, and
               undeclared schema fields are locked and cannot be overridden.
             </span>
           </div>

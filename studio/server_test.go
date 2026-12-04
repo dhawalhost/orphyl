@@ -142,14 +142,45 @@ func TestStudioEmbeddedUIAndWorkspaceEndpoints(t *testing.T) {
 		t.Fatalf("expected 2 modified nodes in ResolveResponse.Diff, got %+v", rr.Diff)
 	}
 
-	// Stacking rejection
-	stackRec := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
+	// Duplicate overlay instance rejection
+	dupRec := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
 		Root:        "gateway_route/api_gateway@1.0.0",
 		Scope:       engine.Scope{"tenant": "beta"},
 		OverlayKeys: []string{"Overlay/beta-canary@1.0.0", "Overlay/beta-canary@1.0.0"},
 	})
-	if stackRec.Code != http.StatusBadRequest || !strings.Contains(stackRec.Body.String(), engine.CodeOverlayStackingNotSupported) {
-		t.Fatalf("expected stacking rejection, got %d %s", stackRec.Code, stackRec.Body.String())
+	if dupRec.Code != http.StatusBadRequest || !strings.Contains(dupRec.Body.String(), engine.CodeOverlayDuplicate) {
+		t.Fatalf("expected duplicate overlay rejection, got %d %s", dupRec.Code, dupRec.Body.String())
+	}
+
+	// Same-target ordered stacking via OverlayKeys + InlineOverlays succeeds
+	stackRec := doJSON(t, h, http.MethodPost, "/api/v1/resolve", studio.ResolveRequest{
+		Root:        "gateway_route/api_gateway@1.0.0",
+		Scope:       engine.Scope{"tenant": "beta"},
+		OverlayKeys: []string{"Overlay/beta-rate-limit@1.0.0"},
+		InlineOverlays: []engine.Overlay{{
+			APIVersion: engine.APIVersionV1,
+			Kind:       engine.OverlayType,
+			Metadata:   engine.Metadata{ID: "inline-rps-override", Version: "1.0.0"},
+			Spec: engine.OverlaySpec{
+				Target:  engine.Reference{Kind: "rate_limit", ID: "default_limit", Version: "1.0.0"},
+				Scope:   engine.Scope{"tenant": "beta"},
+				Changes: json.RawMessage(`{"requests_per_sec": 3000}`),
+			},
+		}},
+	})
+	if stackRec.Code != http.StatusOK {
+		t.Fatalf("expected stacked resolve to succeed, got %d %s", stackRec.Code, stackRec.Body.String())
+	}
+	var sr studio.ResolveResponse
+	if err := json.Unmarshal(stackRec.Body.Bytes(), &sr); err != nil {
+		t.Fatal(err)
+	}
+	rlNode := sr.Resolved.Definitions["rate_limit/default_limit@1.0.0"]
+	if rlNode.Provenance["/spec/requests_per_sec"].Overlay != "inline-rps-override@1.0.0" {
+		t.Fatalf("expected winning stacked overlay inline-rps-override@1.0.0, got %+v", rlNode.Provenance["/spec/requests_per_sec"])
+	}
+	if rlNode.Provenance["/spec/burst"].Source != engine.ProvenanceSourceBase {
+		t.Fatalf("expected untouched burst provenance from base, got %+v", rlNode.Provenance["/spec/burst"])
 	}
 }
 

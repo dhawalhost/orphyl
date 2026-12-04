@@ -91,7 +91,7 @@ func main() {
 When integrating Orphyl into an application, the host owns:
 - **Storage & Lifecycle:** Persisting packs/definitions/overlays and deciding which version is active for a given environment or request.
 - **Auth & Scoping:** Authenticating callers and constructing trusted `engine.Scope` key-value labels (e.g., `engine.Scope{"tenant": "acme", "environment": "prod"}` or `engine.Scope{"region": "eu", "plan": "pro"}`).
-- **Overlay Selection:** Deciding which explicit `engine.Overlay` (at most 1 in v0) applies to a `Resolve` call.
+- **Overlay Selection:** Deciding which explicit `engine.Overlay` stack applies in ordered precedence to a `Resolve` call.
 - **Caching & Runtime Execution:** Caching `ResolvedGraph` outputs if desired and executing domain behavior (queries, status mapping, model training, UI rendering).
 
 > **Complete Runnable Examples:** See [examples/README.md](../examples/README.md) for a pack-backed HTTP microservice ([http-config-service](../examples/http-config-service/main.go)) and a programmatic code-first microservice client ([service-policy-client](../examples/service-policy-client/main.go)).
@@ -167,7 +167,7 @@ Example output:
 ---
 
 ### `resolve`
-Resolves `--root` and all transitive dependencies for optional repeatable `--scope key=value` labels (plus `--tenant` and `--env` shorthands) and one or more explicit `--overlay` JSON files (repeatable; at most 1 overlay per target definition).
+Resolves `--root` and all transitive dependencies for optional repeatable `--scope key=value` labels (plus `--tenant` and `--env` shorthands) and one or more explicit `--overlay` JSON files (repeatable; distinct overlays targeting the same definition stack in CLI flag order).
 
 ```bash
 # Base resolution (no overlay)

@@ -12,11 +12,16 @@ const (
 	OverlayType  = "Overlay"
 )
 
-// Supported overlay operations in v0.
+// Supported overlay operations.
 const (
 	OpReplaceScalar        = "replace-scalar"
 	OpMapEntryAddOrReplace = "map-entry-add-or-replace"
 	OpMapEntryReplace      = "map-entry-replace"
+	OpArrayEntryUpsert     = "array-entry-upsert"
+	OpArrayEntryReplace    = "array-entry-replace"
+
+	// OverlayOpRemove is the value of "$op" for explicit entry/field deletion in overlays.
+	OverlayOpRemove = "remove"
 )
 
 // Provenance source values.
@@ -82,6 +87,8 @@ type OverrideRule struct {
 	Path                 string   `json:"path"`
 	Operation            string   `json:"operation"`
 	AdditionalProperties bool     `json:"additionalProperties,omitempty"`
+	AllowRemove          bool     `json:"allowRemove,omitempty"`
+	KeyField             string   `json:"keyField,omitempty"`
 	Min                  *float64 `json:"min,omitempty"`
 	Max                  *float64 `json:"max,omitempty"`
 }
