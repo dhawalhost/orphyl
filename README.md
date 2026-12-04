@@ -127,3 +127,7 @@ go test -v ./...
 - [Embedding & CLI Reference](docs/embedding-and-cli.md) — Go library integration guide and `orphyl` CLI commands.
 - [Project Status & Roadmap](docs/status.md) — completed milestones, provisional v0 decisions, and open design questions.
 - [Architecture & Development Handoff](docs/handoff.md) — original design export, product thesis, and domain examples.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
