@@ -3,7 +3,9 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sort"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
@@ -85,4 +87,52 @@ func (cs *CompiledSchema) Validate(artifact string, spec json.RawMessage) error 
 		return wrapError(CodeSchemaValidationFailed, artifact, "/spec", err.Error(), err)
 	}
 	return nil
+}
+
+// ValidateAll validates a Definition spec against the compiled Kind schema and returns
+// every leaf schema violation as structured *Error values sorted deterministically.
+func (cs *CompiledSchema) ValidateAll(artifact string, spec json.RawMessage) []*Error {
+	if len(bytes.TrimSpace(spec)) == 0 {
+		return []*Error{newError(CodeSchemaValidationFailed, artifact, "/spec", "spec is required")}
+	}
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(spec))
+	if err != nil {
+		return []*Error{wrapError(CodeSchemaValidationFailed, artifact, "/spec", "invalid spec JSON", err)}
+	}
+	if err := cs.schema.Validate(doc); err != nil {
+		var ve *jsonschema.ValidationError
+		if errors.As(err, &ve) {
+			var out []*Error
+			collectSchemaLeaves(artifact, ve, &out)
+			if len(out) > 0 {
+				sort.Slice(out, func(i, j int) bool {
+					if out[i].Path != out[j].Path {
+						return out[i].Path < out[j].Path
+					}
+					return out[i].Message < out[j].Message
+				})
+				return out
+			}
+		}
+		return []*Error{wrapError(CodeSchemaValidationFailed, artifact, "/spec", err.Error(), err)}
+	}
+	return nil
+}
+
+func collectSchemaLeaves(artifact string, ve *jsonschema.ValidationError, out *[]*Error) {
+	if ve == nil {
+		return
+	}
+	if len(ve.Causes) == 0 {
+		ptr := "/spec" + FormatPointer(ve.InstanceLocation...)
+		msg := ve.Error()
+		if bo := ve.BasicOutput(); bo != nil && bo.Error != nil && bo.Error.String() != "" {
+			msg = bo.Error.String()
+		}
+		*out = append(*out, wrapError(CodeSchemaValidationFailed, artifact, ptr, msg, ve))
+		return
+	}
+	for _, cause := range ve.Causes {
+		collectSchemaLeaves(artifact, cause, out)
+	}
 }

@@ -129,6 +129,36 @@ func NewSpecValidator(expression, errPath, message string) (engine.SpecValidator
 	}, nil
 }
 
+// ConstraintSpec declares a serialized expression validator rule for a Kind.
+type ConstraintSpec struct {
+	Expression string `json:"expression"`
+	Path       string `json:"path,omitempty"`
+	Message    string `json:"message,omitempty"`
+}
+
+// RegisterSpecValidators compiles all specs atomically via NewSpecValidator and registers
+// each onto registry for (kindID, version). If any expression has a syntax error, no
+// validators are registered.
+func RegisterSpecValidators(registry *engine.KindRegistry, kindID, version string, specs []ConstraintSpec) error {
+	if registry == nil {
+		return newError(CodeExprEval, "", "registry cannot be nil")
+	}
+	compiled := make([]engine.SpecValidator, 0, len(specs))
+	for _, s := range specs {
+		fn, err := NewSpecValidator(s.Expression, s.Path, s.Message)
+		if err != nil {
+			return err
+		}
+		compiled = append(compiled, fn)
+	}
+	for _, fn := range compiled {
+		if err := registry.RegisterValidator(kindID, version, fn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func newError(code, path, msg string) *engine.Error {
 	return &engine.Error{
 		Code:    code,

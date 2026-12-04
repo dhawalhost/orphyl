@@ -447,8 +447,8 @@ func applyRule(
 				delete(pathOrigins, entryPtr)
 				continue
 			}
-			if _, isObj := ev.(map[string]any); isObj {
-				return newError(CodeOverlayTypeMismatch, ovArtifact, entryPtr, "nested object merge is not allowed inside map entry overrides")
+			if _, isObj := ev.(map[string]any); isObj && !rule.AllowObjectValues {
+				return newError(CodeOverlayTypeMismatch, ovArtifact, entryPtr, "nested object merge is not allowed inside map entry overrides (enable allowObjectValues to allow whole-object replacement)")
 			}
 
 			_, curExists := curMap[ek]

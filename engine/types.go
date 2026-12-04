@@ -32,6 +32,7 @@ const (
 
 // Supported declarative semantic constraint types on Kind.Spec.Constraints.
 const (
+	ConstraintMemberOf    = "member-of"
 	ConstraintRefMemberOf = "ref-member-of"
 	ConstraintSumEquals   = "sum-equals"
 	ConstraintUniqueBy    = "unique-by"
@@ -92,6 +93,7 @@ type OverrideRule struct {
 	Path                 string   `json:"path"`
 	Operation            string   `json:"operation"`
 	AdditionalProperties bool     `json:"additionalProperties,omitempty"`
+	AllowObjectValues    bool     `json:"allowObjectValues,omitempty"`
 	AllowRemove          bool     `json:"allowRemove,omitempty"`
 	KeyField             string   `json:"keyField,omitempty"`
 	Min                  *float64 `json:"min,omitempty"`

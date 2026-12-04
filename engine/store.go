@@ -127,6 +127,57 @@ func ValidateDefinition(registry *KindRegistry, def Definition) (Snapshot, error
 	return validateDefinitionBody(registry, def)
 }
 
+// ValidateDefinitionAll validates def against registry (envelope, JSON Schema, all
+// local constraints, and all registered SpecValidators) and collects every violation
+// instead of failing fast on the first error.
+func ValidateDefinitionAll(registry *KindRegistry, def Definition) (Snapshot, []*Error) {
+	if err := validateDefinitionEnvelope(def); err != nil {
+		return Snapshot{}, asEngineErrors(err, CodeDefInvalid, def.Ref().String(), "")
+	}
+	key := def.Ref().String()
+	kind, compiled, err := resolveKindVersion(registry, def)
+	if err != nil {
+		return Snapshot{}, asEngineErrors(err, CodeKindNotFound, key, "/metadata/kindVersion")
+	}
+
+	var errs []*Error
+	errs = append(errs, compiled.ValidateAll(key, def.Spec)...)
+
+	specObj, err := DecodeJSONObject(def.Spec)
+	if err != nil {
+		errs = append(errs, wrapError(CodeDefInvalid, key, "/spec", "definition spec must be a JSON object", err))
+		return Snapshot{}, errs
+	}
+	canonBytes, err := CanonicalMarshal(specObj)
+	if err != nil {
+		errs = append(errs, wrapError(CodeDefInvalid, key, "/spec", "failed to canonicalize spec JSON", err))
+		return Snapshot{}, errs
+	}
+	canonSpec := json.RawMessage(canonBytes)
+
+	errs = append(errs, ValidateLocalConstraintsAll(kind, key, canonSpec)...)
+	errs = append(errs, registry.ValidateSpecAll(def.Kind, kind.Metadata.Version, key, canonSpec)...)
+	if len(errs) > 0 {
+		return Snapshot{}, errs
+	}
+
+	storedDef := Definition{
+		APIVersion: def.APIVersion,
+		Kind:       def.Kind,
+		Metadata:   def.Metadata,
+		Spec:       canonSpec,
+	}
+	hash, err := CanonicalHash(storedDef)
+	if err != nil {
+		return Snapshot{}, []*Error{wrapError(CodeDefInvalid, key, "", "failed to compute snapshot hash", err)}
+	}
+	return Snapshot{
+		Definition:  storedDef,
+		KindVersion: kind.Metadata.Version,
+		ContentHash: hash,
+	}, nil
+}
+
 func validateDefinitionEnvelope(def Definition) error {
 	if def.APIVersion != APIVersionV1 {
 		return newError(CodeDefInvalid, def.Ref().String(), "/apiVersion", fmt.Sprintf("unsupported apiVersion %q; expected %q", def.APIVersion, APIVersionV1))

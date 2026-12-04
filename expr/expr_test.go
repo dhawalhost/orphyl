@@ -215,3 +215,39 @@ func TestNewSpecValidatorWithKindRegistry(t *testing.T) {
 		t.Fatalf("expected constraint violation message, got %v", err)
 	}
 }
+
+func TestRegisterSpecValidatorsBundle(t *testing.T) {
+	reg := engine.NewKindRegistry()
+	if err := reg.Register(engine.Kind{
+		APIVersion: engine.APIVersionV1, Kind: engine.KindType,
+		Metadata: engine.Metadata{ID: "cfg", Version: "1.0.0"},
+		Spec:     engine.KindSpec{Schema: json.RawMessage(`{"type":"object","required":["a","b"],"properties":{"a":{"type":"integer"},"b":{"type":"integer"}}}`)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Atomic failure when any rule has syntax error
+	if err := expr.RegisterSpecValidators(reg, "cfg", "1.0.0", []expr.ConstraintSpec{
+		{Expression: `spec("/a") > 0`, Path: "/spec/a", Message: "a must be > 0"},
+		{Expression: `1 + *`, Path: "/spec/b", Message: "bad"},
+	}); !engine.HasCode(err, expr.CodeExprSyntax) {
+		t.Fatalf("expected %s on invalid bundle, got %v", expr.CodeExprSyntax, err)
+	}
+
+	// Register valid multi-rule bundle
+	if err := expr.RegisterSpecValidators(reg, "cfg", "1.0.0", []expr.ConstraintSpec{
+		{Expression: `spec("/a") > 0`, Path: "/spec/a", Message: "a must be positive"},
+		{Expression: `spec("/b") >= spec("/a")`, Path: "/spec/b", Message: "b must be >= a"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, errs := engine.ValidateDefinitionAll(reg, engine.Definition{
+		APIVersion: engine.APIVersionV1, Kind: "cfg",
+		Metadata: engine.Metadata{ID: "bad", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec:     json.RawMessage(`{"a": 0, "b": -5}`),
+	})
+	if len(errs) != 2 {
+		t.Fatalf("expected 2 constraint violations from bundle, got %d: %v", len(errs), errs)
+	}
+}

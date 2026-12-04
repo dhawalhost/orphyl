@@ -29,6 +29,7 @@ export interface OverrideRule {
   path: string;
   operation: OverrideOperation;
   additionalProperties?: boolean;
+  allowObjectValues?: boolean;
   allowRemove?: boolean;
   keyField?: string;
   min?: number;
@@ -36,7 +37,7 @@ export interface OverrideRule {
 }
 
 export interface ConstraintRule {
-  type: "ref-member-of" | "sum-equals" | "unique-by" | "json-string";
+  type: "member-of" | "ref-member-of" | "sum-equals" | "unique-by" | "json-string";
   path: string;
   ref_path?: string;
   target_path?: string;

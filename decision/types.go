@@ -188,11 +188,13 @@ type Rule struct {
 	Output      map[string]any `json:"output"`
 }
 
-// ConditionNode represents either a boolean combinator (All, Any, Not) or a leaf check (Field + Op).
+// ConditionNode represents either a boolean combinator (All, Any, Not), an expression
+// predicate (Expr), or a leaf check (Field + Op).
 type ConditionNode struct {
 	All        []ConditionNode `json:"all,omitempty"`
 	Any        []ConditionNode `json:"any,omitempty"`
 	Not        *ConditionNode  `json:"not,omitempty"`
+	Expr       string          `json:"expr,omitempty"`
 	Field      string          `json:"field,omitempty"`
 	Op         string          `json:"op,omitempty"`
 	Value      json.RawMessage `json:"value,omitempty"`
@@ -202,8 +204,9 @@ type ConditionNode struct {
 
 // ConditionTrace records the evaluation result and optional Orphyl Provenance of a single leaf check.
 type ConditionTrace struct {
-	Field         string             `json:"field"`
-	Op            string             `json:"op"`
+	Field         string             `json:"field,omitempty"`
+	Op            string             `json:"op,omitempty"`
+	Expr          string             `json:"expr,omitempty"`
 	Missing       bool               `json:"missing,omitempty"`
 	InputFieldRef string             `json:"inputFieldRef,omitempty"`
 	Actual        *any               `json:"actual,omitempty"`

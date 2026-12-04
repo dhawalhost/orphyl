@@ -30,7 +30,7 @@ func BuildProvenanceFromOrigins(defRef Reference, effectiveSpec json.RawMessage,
 	}
 
 	prov := make(map[string]Provenance)
-	walkProvenance(doc, "/spec", defRef.String(), pathOrigins, prov)
+	walkProvenance(doc, "/spec", defRef.String(), pathOrigins, nil, prov)
 	return prov, nil
 }
 
@@ -39,17 +39,24 @@ func walkProvenance(
 	prefix string,
 	defStr string,
 	pathOrigins map[string]Overlay,
+	inherited *Overlay,
 	out map[string]Provenance,
 ) {
+	effectiveInherited := inherited
+	if ov, ok := pathOrigins[prefix]; ok {
+		ovCopy := ov
+		effectiveInherited = &ovCopy
+	}
+
 	if m, isMap := node.(map[string]any); isMap && len(m) > 0 {
 		for _, k := range sortedKeys(m) {
-			walkProvenance(m[k], JoinPointer(prefix, k), defStr, pathOrigins, out)
+			walkProvenance(m[k], JoinPointer(prefix, k), defStr, pathOrigins, effectiveInherited, out)
 		}
 		return
 	}
 
 	if arr, isArr := node.([]any); isArr {
-		out[prefix] = provenanceForPath(prefix, defStr, pathOrigins)
+		out[prefix] = provenanceForPath(prefix, defStr, pathOrigins, inherited)
 		childPrefix := prefix + "/"
 		hasElemOrigins := false
 		for p := range pathOrigins {
@@ -58,24 +65,31 @@ func walkProvenance(
 				break
 			}
 		}
-		if hasElemOrigins {
+		if hasElemOrigins || effectiveInherited != nil {
 			for i := range arr {
 				elemPtr := JoinPointer(prefix, strconv.Itoa(i))
-				out[elemPtr] = provenanceForPath(elemPtr, defStr, pathOrigins)
+				out[elemPtr] = provenanceForPath(elemPtr, defStr, pathOrigins, effectiveInherited)
 			}
 		}
 		return
 	}
 
-	out[prefix] = provenanceForPath(prefix, defStr, pathOrigins)
+	out[prefix] = provenanceForPath(prefix, defStr, pathOrigins, inherited)
 }
 
-func provenanceForPath(path, defStr string, pathOrigins map[string]Overlay) Provenance {
+func provenanceForPath(path, defStr string, pathOrigins map[string]Overlay, inherited *Overlay) Provenance {
 	if ov, ok := pathOrigins[path]; ok {
 		return Provenance{
 			Source:  ProvenanceSourceOverlay,
 			Overlay: ov.Metadata.ID + "@" + ov.Metadata.Version,
 			Scope:   ov.Spec.Scope.Clone(),
+		}
+	}
+	if inherited != nil {
+		return Provenance{
+			Source:  ProvenanceSourceOverlay,
+			Overlay: inherited.Metadata.ID + "@" + inherited.Metadata.Version,
+			Scope:   inherited.Spec.Scope.Clone(),
 		}
 	}
 	return Provenance{

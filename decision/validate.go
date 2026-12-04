@@ -41,11 +41,11 @@ func ValidateSpec(artifact string, spec TableSpec) error {
 
 // ValidateSpec checks structural validity of a TableSpec using operators and functions registered on e.
 func (e *Evaluator) ValidateSpec(artifact string, spec TableSpec) error {
-	_, err := e.validateSpecCollectOutputParams(artifact, spec)
+	_, err := e.validateSpecCollectExprParamPtrs(artifact, spec)
 	return err
 }
 
-func (e *Evaluator) validateSpecCollectOutputParams(artifact string, spec TableSpec) ([]string, error) {
+func (e *Evaluator) validateSpecCollectExprParamPtrs(artifact string, spec TableSpec) ([]string, error) {
 	if e == nil {
 		return nil, newError(CodeDecisionInvalid, artifact, "", "evaluator cannot be nil")
 	}
@@ -67,7 +67,7 @@ func (e *Evaluator) validateSpecCollectOutputParams(artifact string, spec TableS
 
 	hasParam := spec.Parameters != nil
 	seenIDs := make(map[string]bool, len(spec.Rules))
-	var outputParamPtrs []string
+	var exprParamPtrs []string
 	for i, r := range spec.Rules {
 		prefix := fmt.Sprintf("/spec/rules/%d", i)
 		if strings.TrimSpace(r.ID) == "" {
@@ -81,10 +81,10 @@ func (e *Evaluator) validateSpecCollectOutputParams(artifact string, spec TableS
 		if len(r.Output) == 0 {
 			return nil, newError(CodeDecisionInvalid, artifact, prefix+"/output", "rule output must be a non-empty JSON object")
 		}
-		if err := e.validateOutputValue(artifact, prefix+"/output", r.Output, hasParam, &outputParamPtrs); err != nil {
+		if err := e.validateOutputValue(artifact, prefix+"/output", r.Output, hasParam, &exprParamPtrs); err != nil {
 			return nil, err
 		}
-		if err := e.validateConditionNode(artifact, prefix+"/when", r.When, hasParam); err != nil {
+		if err := e.validateConditionNode(artifact, prefix+"/when", r.When, hasParam, &exprParamPtrs); err != nil {
 			return nil, err
 		}
 	}
@@ -93,11 +93,32 @@ func (e *Evaluator) validateSpecCollectOutputParams(artifact string, spec TableS
 		if len(spec.DefaultOutput) == 0 {
 			return nil, newError(CodeDecisionInvalid, artifact, "/spec/defaultOutput", "defaultOutput cannot be an empty object when specified")
 		}
-		if err := e.validateOutputValue(artifact, "/spec/defaultOutput", spec.DefaultOutput, hasParam, &outputParamPtrs); err != nil {
+		if err := e.validateOutputValue(artifact, "/spec/defaultOutput", spec.DefaultOutput, hasParam, &exprParamPtrs); err != nil {
 			return nil, err
 		}
 	}
-	return outputParamPtrs, nil
+	return exprParamPtrs, nil
+}
+
+func (e *Evaluator) parseAndCheckExpr(artifact, errPath, src string, hasParams bool, paramPtrsOut *[]string) error {
+	prog, err := expr.Parse(src)
+	if err != nil {
+		var engErr *engine.Error
+		if errors.As(err, &engErr) {
+			return newError(engErr.Code, artifact, errPath, engErr.Message)
+		}
+		return wrapError(CodeDecisionInvalid, artifact, errPath, "invalid expression", err)
+	}
+	for _, ptr := range prog.ParamPointers() {
+		if !hasParams {
+			return newError(CodeDecisionInvalid, artifact, errPath, fmt.Sprintf("param pointer %q requires spec.parameters reference", ptr))
+		}
+		if err := validateNonRootPointer(artifact, errPath, ptr); err != nil {
+			return err
+		}
+		*paramPtrsOut = append(*paramPtrsOut, ptr)
+	}
+	return nil
 }
 
 func (e *Evaluator) validateOutputValue(artifact, pathPrefix string, val any, hasParams bool, paramPtrsOut *[]string) error {
@@ -111,24 +132,7 @@ func (e *Evaluator) validateOutputValue(artifact, pathPrefix string, val any, ha
 			if !ok {
 				return newError(CodeDecisionInvalid, artifact, pathPrefix+"/$expr", "$expr value must be a string expression")
 			}
-			prog, err := expr.Parse(src)
-			if err != nil {
-				var engErr *engine.Error
-				if errors.As(err, &engErr) {
-					return newError(engErr.Code, artifact, pathPrefix+"/$expr", engErr.Message)
-				}
-				return wrapError(CodeDecisionInvalid, artifact, pathPrefix+"/$expr", "invalid output expression", err)
-			}
-			for _, ptr := range prog.ParamPointers() {
-				if !hasParams {
-					return newError(CodeDecisionInvalid, artifact, pathPrefix+"/$expr", fmt.Sprintf("param pointer %q requires spec.parameters reference", ptr))
-				}
-				if err := validateNonRootPointer(artifact, pathPrefix+"/$expr", ptr); err != nil {
-					return err
-				}
-				*paramPtrsOut = append(*paramPtrsOut, ptr)
-			}
-			return nil
+			return e.parseAndCheckExpr(artifact, pathPrefix+"/$expr", src, hasParams, paramPtrsOut)
 		}
 		for k, sub := range tv {
 			if err := e.validateOutputValue(artifact, engine.JoinPointer(pathPrefix, k), sub, hasParams, paramPtrsOut); err != nil {
@@ -145,7 +149,7 @@ func (e *Evaluator) validateOutputValue(artifact, pathPrefix string, val any, ha
 	return nil
 }
 
-func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasParams bool) error {
+func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasParams bool, exprParamPtrsOut *[]string) error {
 	branches := 0
 	if node.All != nil {
 		branches++
@@ -156,12 +160,15 @@ func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node Cond
 	if node.Not != nil {
 		branches++
 	}
+	if node.Expr != "" {
+		branches++
+	}
 	isLeaf := node.Field != "" || node.Op != "" || len(bytes.TrimSpace(node.Value)) > 0 || node.Param != "" || node.InputField != ""
 	if isLeaf {
 		branches++
 	}
 	if branches != 1 {
-		return newError(CodeDecisionInvalid, artifact, pathPrefix, "condition node must specify exactly one of all, any, not, or leaf field/op")
+		return newError(CodeDecisionInvalid, artifact, pathPrefix, "condition node must specify exactly one of all, any, not, expr, or leaf field/op")
 	}
 
 	if node.All != nil {
@@ -169,7 +176,7 @@ func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node Cond
 			return newError(CodeDecisionInvalid, artifact, pathPrefix+"/all", "all combinator cannot be empty")
 		}
 		for i, child := range node.All {
-			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), child, hasParams); err != nil {
+			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), child, hasParams, exprParamPtrsOut); err != nil {
 				return err
 			}
 		}
@@ -181,7 +188,7 @@ func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node Cond
 			return newError(CodeDecisionInvalid, artifact, pathPrefix+"/any", "any combinator cannot be empty")
 		}
 		for i, child := range node.Any {
-			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), child, hasParams); err != nil {
+			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), child, hasParams, exprParamPtrsOut); err != nil {
 				return err
 			}
 		}
@@ -189,7 +196,11 @@ func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node Cond
 	}
 
 	if node.Not != nil {
-		return e.validateConditionNode(artifact, pathPrefix+"/not", *node.Not, hasParams)
+		return e.validateConditionNode(artifact, pathPrefix+"/not", *node.Not, hasParams, exprParamPtrsOut)
+	}
+
+	if node.Expr != "" {
+		return e.parseAndCheckExpr(artifact, pathPrefix+"/expr", node.Expr, hasParams, exprParamPtrsOut)
 	}
 
 	// Leaf validation
@@ -290,7 +301,7 @@ func (e *Evaluator) loadAndValidateTable(graph engine.ResolvedGraph, nodeRef eng
 	if err != nil {
 		return TableSpec{}, nil, nil, err
 	}
-	outputParamPtrs, err := e.validateSpecCollectOutputParams(artifact, spec)
+	exprParamPtrs, err := e.validateSpecCollectExprParamPtrs(artifact, spec)
 	if err != nil {
 		return TableSpec{}, nil, nil, err
 	}
@@ -315,9 +326,9 @@ func (e *Evaluator) loadAndValidateTable(graph engine.ResolvedGraph, nodeRef eng
 			return TableSpec{}, nil, nil, err
 		}
 	}
-	for _, ptr := range outputParamPtrs {
+	for _, ptr := range exprParamPtrs {
 		if _, found, err := engine.GetAtPointer(paramDoc, ptr); err != nil {
-			return TableSpec{}, nil, nil, wrapError(CodeDecisionInvalid, artifact, "/spec"+ptr, "invalid parameter JSON pointer in output $expr", err)
+			return TableSpec{}, nil, nil, wrapError(CodeDecisionInvalid, artifact, "/spec"+ptr, "invalid parameter JSON pointer in expression", err)
 		} else if !found {
 			return TableSpec{}, nil, nil, newError(CodeDecisionParamNotFound, paramKey, "/spec"+ptr, fmt.Sprintf("parameter path %q not found in %s", ptr, paramKey))
 		}

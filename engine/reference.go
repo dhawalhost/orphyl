@@ -15,13 +15,21 @@ type ExtractedReference struct {
 // ExtractReferences extracts typed references from a Definition's spec using its Kind's reference rules
 // in deterministic rule/element order.
 func ExtractReferences(kind Kind, artifact string, specJSON []byte) ([]ExtractedReference, error) {
+	extracted, errs := extractReferencesAll(kind, artifact, specJSON)
+	if len(errs) > 0 {
+		return nil, errs[0]
+	}
+	return extracted, nil
+}
+
+func extractReferencesAll(kind Kind, artifact string, specJSON []byte) ([]ExtractedReference, []*Error) {
 	if len(kind.Spec.References) == 0 {
 		return nil, nil
 	}
 
 	doc, err := DecodeJSON(specJSON)
 	if err != nil {
-		return nil, wrapError(CodeDefInvalid, artifact, "/spec", "failed to decode definition spec", err)
+		return nil, []*Error{wrapError(CodeDefInvalid, artifact, "/spec", "failed to decode definition spec", err)}
 	}
 
 	rules := append([]ReferenceRule(nil), kind.Spec.References...)
@@ -33,33 +41,38 @@ func ExtractReferences(kind Kind, artifact string, specJSON []byte) ([]Extracted
 	})
 
 	var extracted []ExtractedReference
+	var errs []*Error
 	for _, rule := range rules {
 		tokens, err := ParsePointer(rule.Path)
 		if err != nil {
-			return nil, wrapError(CodeKindInvalid, kind.Ref().String(), rule.Path, "invalid reference rule path", err)
+			errs = append(errs, wrapError(CodeKindInvalid, kind.Ref().String(), rule.Path, "invalid reference rule path", err))
+			continue
 		}
 		matches, err := collectMatches(artifact, doc, tokens, "/spec", rule.Required)
 		if err != nil {
-			return nil, err
+			errs = append(errs, asEngineErrors(err, CodeRefMalformed, artifact, "/spec"+rule.Path)...)
+			continue
 		}
 		if len(matches) == 0 {
 			if rule.Required {
-				return nil, newError(CodeRefMalformed, artifact, "/spec"+rule.Path, "required reference is missing")
+				errs = append(errs, newError(CodeRefMalformed, artifact, "/spec"+rule.Path, "required reference is missing"))
 			}
 			continue
 		}
 		for _, m := range matches {
 			ref, err := parseRefObject(artifact, m.path, m.val)
 			if err != nil {
-				return nil, err
+				errs = append(errs, asEngineErrors(err, CodeRefMalformed, artifact, m.path)...)
+				continue
 			}
 			if ref.Kind != rule.TargetKind {
-				return nil, newError(
+				errs = append(errs, newError(
 					CodeRefWrongKind,
 					artifact,
 					m.path,
 					fmt.Sprintf("expected reference target kind %q, got %q", rule.TargetKind, ref.Kind),
-				)
+				))
+				continue
 			}
 			extracted = append(extracted, ExtractedReference{
 				Path:      m.path,
@@ -69,7 +82,7 @@ func ExtractReferences(kind Kind, artifact string, specJSON []byte) ([]Extracted
 		}
 	}
 
-	return extracted, nil
+	return extracted, errs
 }
 
 type pathValue struct {
@@ -153,10 +166,15 @@ func ValidateReferences(store SnapshotReader, registry *KindRegistry, snap Snaps
 }
 
 func validateReferencesForSpec(store SnapshotReader, kind Kind, artifact string, spec []byte) ([]Reference, error) {
-	extracted, err := ExtractReferences(kind, artifact, spec)
-	if err != nil {
-		return nil, err
+	refs, errs := validateReferencesForSpecAll(store, kind, artifact, spec)
+	if len(errs) > 0 {
+		return nil, errs[0]
 	}
+	return refs, nil
+}
+
+func validateReferencesForSpecAll(store SnapshotReader, kind Kind, artifact string, spec []byte) ([]Reference, []*Error) {
+	extracted, errs := extractReferencesAll(kind, artifact, spec)
 
 	seen := make(map[string]bool)
 	var refs []Reference
@@ -164,19 +182,21 @@ func validateReferencesForSpec(store SnapshotReader, kind Kind, artifact string,
 		target := ex.Reference
 		if _, err := store.Get(target); err != nil {
 			if store.HasLogicalID(target.Kind, target.ID) {
-				return nil, newError(
+				errs = append(errs, newError(
 					CodeRefWrongVersion,
 					artifact,
 					ex.Path,
 					fmt.Sprintf("target %s/%s exists, but requested exact version %q was not found", target.Kind, target.ID, target.Version),
-				)
+				))
+				continue
 			}
-			return nil, newError(
+			errs = append(errs, newError(
 				CodeRefNotFound,
 				artifact,
 				ex.Path,
 				fmt.Sprintf("referenced target %s does not exist", target.String()),
-			)
+			))
+			continue
 		}
 		key := target.String()
 		if !seen[key] {
@@ -184,5 +204,5 @@ func validateReferencesForSpec(store SnapshotReader, kind Kind, artifact string,
 			refs = append(refs, target)
 		}
 	}
-	return refs, nil
+	return refs, errs
 }

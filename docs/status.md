@@ -87,8 +87,13 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added host-boundary exact-version binding helpers (`VersionResolver`, `PinDefinitionReferences`, `BindOverlayTarget`, `BindOverlayTargets`) in `engine/bind.go`.
 
 ### 12. Pure Expression Layer & Decision Engine v1 (Milestone 3)
-- Added zero-dependency pure `expr/` package (`github.com/dhawalhost/orphyl/expr`) with recursive-descent AST parsing, exact `math/big.Rat` arithmetic, short-circuit logic (`&&`, `||`, `?:`, `if()`), pointer accessors (`input`, `param`, `spec`), string/RE2/math builtins, custom `expr.Func` hooks, and `expr.NewSpecValidator` integration for `KindRegistry.RegisterValidator`.
-- Expanded `decision/` and `packs/decisions/` with 5 new built-in operators (`not_contains`, `starts_with`, `ends_with`, `matches`, `not_matches`), field-to-field `inputField` comparisons, computed outputs (`{"$expr": "..."}`) with parameter provenance tracking, and extensible customer `decision.Evaluator` (`RegisterOperator` for binary/unary custom checks + `RegisterFunc`, paired with `KindOptions.CustomOperators` / `CustomUnaryOperators` / `AllowCustomOperators`).
+- Added zero-dependency pure `expr/` package (`github.com/dhawalhost/orphyl/expr`) with recursive-descent AST parsing, exact `math/big.Rat` arithmetic, short-circuit logic (`&&`, `||`, `?:`, `if()`), pointer accessors (`input`, `param`, `spec`), string/RE2/math builtins, custom `expr.Func` hooks, and `expr.NewSpecValidator` / `expr.RegisterSpecValidators` integration for `KindRegistry.RegisterValidator`.
+- Expanded `decision/` and `packs/decisions/` with 5 new built-in operators (`not_contains`, `starts_with`, `ends_with`, `matches`, `not_matches`), field-to-field `inputField` comparisons, boolean `when.expr` leaf predicates, computed outputs (`{"$expr": "..."}`) with parameter provenance tracking, extensible customer `decision.Evaluator` (`RegisterOperator` for binary/unary custom checks + `RegisterFunc`, paired with `KindOptions.CustomOperators` / `CustomUnaryOperators` / `AllowCustomOperators`), and pre-compiled hot-path `CompiledTable` (`Compile` / `EvaluateMap`).
+
+### 13. Intra-Doc `member-of`, `@keys`, `allowObjectValues`, & Multi-Error Validation (Plans A & B)
+- Added intra-document `ConstraintMemberOf` (`member-of`) and map-key `@keys` terminal pointer segment for both `member-of` and `ref-member-of`.
+- Added opt-in `OverrideRule.AllowObjectValues` (`allowObjectValues: true`) permitting whole-object map entry replacement with inherited nested provenance (plus Studio UI JSON editing support).
+- Added non-breaking multi-error validation reporting (`ValidationErrors`, `CompiledSchema.ValidateAll`, `ValidateLocalConstraintsAll`, `ValidateGraphConstraintsAll`, `KindRegistry.ValidateSpecAll`, `ValidateDefinitionAll`, and `ValidateGraphAll`).
 
 ---
 
