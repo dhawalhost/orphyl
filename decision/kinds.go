@@ -25,7 +25,20 @@ func DecisionTableKind(opts KindOptions) engine.Kind {
 	}
 
 	compareOps := []string{
-		OpEq, OpNeq, OpGt, OpGte, OpLt, OpLte, OpIn, OpNotIn, OpContains,
+		OpEq, OpNeq, OpGt, OpGte, OpLt, OpLte,
+		OpIn, OpNotIn, OpContains, OpNotContains,
+		OpStartsWith, OpEndsWith, OpMatches, OpNotMatches,
+	}
+	compareOps = append(compareOps, opts.CustomOperators...)
+
+	unaryOps := []string{OpExists, OpNotExists}
+	unaryOps = append(unaryOps, opts.CustomUnaryOperators...)
+
+	compareOpSchema := map[string]any{"type": "string", "enum": compareOps}
+	unaryOpSchema := map[string]any{"type": "string", "enum": unaryOps}
+	if opts.AllowCustomOperators {
+		compareOpSchema = map[string]any{"type": "string", "minLength": 1}
+		unaryOpSchema = map[string]any{"type": "string", "minLength": 1}
 	}
 
 	schemaObj := map[string]any{
@@ -108,7 +121,7 @@ func DecisionTableKind(opts KindOptions) engine.Kind {
 						"required": []string{"field", "op", "value"},
 						"properties": map[string]any{
 							"field": map[string]any{"type": "string", "minLength": 1},
-							"op":    map[string]any{"type": "string", "enum": compareOps},
+							"op":    compareOpSchema,
 							"value": map[string]any{},
 						},
 						"additionalProperties": false,
@@ -118,8 +131,18 @@ func DecisionTableKind(opts KindOptions) engine.Kind {
 						"required": []string{"field", "op", "param"},
 						"properties": map[string]any{
 							"field": map[string]any{"type": "string", "minLength": 1},
-							"op":    map[string]any{"type": "string", "enum": compareOps},
+							"op":    compareOpSchema,
 							"param": map[string]any{"type": "string", "minLength": 1},
+						},
+						"additionalProperties": false,
+					},
+					map[string]any{
+						"type":     "object",
+						"required": []string{"field", "op", "inputField"},
+						"properties": map[string]any{
+							"field":      map[string]any{"type": "string", "minLength": 1},
+							"op":         compareOpSchema,
+							"inputField": map[string]any{"type": "string", "minLength": 1},
 						},
 						"additionalProperties": false,
 					},
@@ -128,7 +151,7 @@ func DecisionTableKind(opts KindOptions) engine.Kind {
 						"required": []string{"field", "op"},
 						"properties": map[string]any{
 							"field": map[string]any{"type": "string", "minLength": 1},
-							"op":    map[string]any{"type": "string", "enum": []string{OpExists, OpNotExists}},
+							"op":    unaryOpSchema,
 						},
 						"additionalProperties": false,
 					},

@@ -321,6 +321,10 @@ func (s *Server) handleOverlays(w http.ResponseWriter, r *http.Request) {
 		writeEngineError(w, err)
 		return
 	}
+	if err := s.registry.ValidateSpec(baseSnap.Definition.Kind, baseSnap.KindVersion, baseSnap.Definition.Ref().String(), effSpec); err != nil {
+		writeEngineError(w, err)
+		return
+	}
 
 	candidateDef := baseSnap.Definition
 	candidateDef.Spec = effSpec
@@ -663,6 +667,9 @@ func (s *Server) validateDefinitionCandidate(def engine.Definition) (engine.Defi
 	canonSpec := json.RawMessage(canonBytes)
 
 	if err := engine.ValidateLocalConstraints(kind, refStr, canonSpec); err != nil {
+		return engine.Definition{}, "", err
+	}
+	if err := s.registry.ValidateSpec(def.Kind, kind.Metadata.Version, refStr, canonSpec); err != nil {
 		return engine.Definition{}, "", err
 	}
 

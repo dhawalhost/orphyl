@@ -35,7 +35,12 @@ const (
 	ConstraintRefMemberOf = "ref-member-of"
 	ConstraintSumEquals   = "sum-equals"
 	ConstraintUniqueBy    = "unique-by"
+	ConstraintJSONString  = "json-string"
 )
+
+// SpecValidator is a pure, deterministic Go validator invoked on a Definition's
+// canonicalized spec JSON. Non-*Error errors are wrapped as CodeConstraintViolation at "/spec".
+type SpecValidator func(artifact string, specJSON []byte) error
 
 // Metadata identifies an artifact and optionally pins the Kind schema version.
 type Metadata struct {

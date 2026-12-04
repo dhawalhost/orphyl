@@ -36,7 +36,7 @@ export interface OverrideRule {
 }
 
 export interface ConstraintRule {
-  type: "ref-member-of" | "sum-equals" | "unique-by";
+  type: "ref-member-of" | "sum-equals" | "unique-by" | "json-string";
   path: string;
   ref_path?: string;
   target_path?: string;

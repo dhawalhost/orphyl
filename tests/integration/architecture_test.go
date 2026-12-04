@@ -153,11 +153,11 @@ func TestDecisionPackagePurityAndBoundaries(t *testing.T) {
 
 	for _, pkg := range pkgs {
 		for _, imp := range allImports(pkg) {
-			if isStdlib(imp) || isWithinPrefix(imp, modulePath+"/engine") || isWithinPrefix(imp, modulePath+"/decision") {
+			if isStdlib(imp) || isWithinPrefix(imp, modulePath+"/engine") || isWithinPrefix(imp, modulePath+"/expr") || isWithinPrefix(imp, modulePath+"/decision") {
 				continue
 			}
 			if isWithinPrefix(imp, modulePath) {
-				t.Errorf("Layer 2 boundary violation: %s imports forbidden internal package %q (only %s/engine/* and %s/decision/* are permitted)", pkg.ImportPath, imp, modulePath, modulePath)
+				t.Errorf("Layer 2 boundary violation: %s imports forbidden internal package %q (only %s/engine/*, %s/expr/*, and %s/decision/* are permitted)", pkg.ImportPath, imp, modulePath, modulePath, modulePath)
 			} else {
 				t.Errorf("Decision dependency violation: %s imports unapproved third-party package %q", pkg.ImportPath, imp)
 			}
@@ -167,6 +167,42 @@ func TestDecisionPackagePurityAndBoundaries(t *testing.T) {
 			for _, forbidden := range forbiddenPurity {
 				if isWithinPrefix(imp, forbidden) {
 					t.Errorf("Decision purity violation: %s imports forbidden I/O/clock/randomness package %q in production code", pkg.ImportPath, imp)
+				}
+			}
+		}
+	}
+}
+
+func TestExprPackagePurityAndBoundaries(t *testing.T) {
+	pkgs := listPackages(t, "./expr/...")
+	if len(pkgs) == 0 {
+		t.Fatal("expected at least one package under ./expr/...")
+	}
+
+	forbiddenPurity := []string{
+		"os",
+		"net",
+		"time",
+		"math/rand",
+		"crypto/rand",
+	}
+
+	for _, pkg := range pkgs {
+		for _, imp := range allImports(pkg) {
+			if isStdlib(imp) || isWithinPrefix(imp, modulePath+"/engine") || isWithinPrefix(imp, modulePath+"/expr") {
+				continue
+			}
+			if isWithinPrefix(imp, modulePath) {
+				t.Errorf("Layer 1 boundary violation: %s imports forbidden internal package %q (only %s/engine/* and %s/expr/* are permitted)", pkg.ImportPath, imp, modulePath, modulePath)
+			} else {
+				t.Errorf("Expr dependency violation: %s imports unapproved third-party package %q", pkg.ImportPath, imp)
+			}
+		}
+
+		for _, imp := range pkg.Imports {
+			for _, forbidden := range forbiddenPurity {
+				if isWithinPrefix(imp, forbidden) {
+					t.Errorf("Expr purity violation: %s imports forbidden I/O/clock/randomness package %q in production code", pkg.ImportPath, imp)
 				}
 			}
 		}

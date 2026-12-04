@@ -142,6 +142,9 @@ func Run(store *engine.DefinitionStore, registry *engine.KindRegistry, migration
 	if err := engine.ValidateLocalConstraints(toKind, newRef.String(), canonSpec); err != nil {
 		return Result{}, err
 	}
+	if err := registry.ValidateSpec(oldSnap.Definition.Kind, toKind.Metadata.Version, newRef.String(), canonSpec); err != nil {
+		return Result{}, err
+	}
 
 	candidateSnap := engine.Snapshot{
 		Definition:  newDef,
@@ -179,6 +182,7 @@ func Run(store *engine.DefinitionStore, registry *engine.KindRegistry, migration
 	}
 
 	overlayResults, err := migrateOverlays(
+		registry,
 		toKind,
 		toCompiled,
 		candidateSnap,
@@ -223,6 +227,7 @@ func Run(store *engine.DefinitionStore, registry *engine.KindRegistry, migration
 }
 
 func migrateOverlays(
+	registry *engine.KindRegistry,
 	toKind engine.Kind,
 	toCompiled *engine.CompiledSchema,
 	candidateSnap engine.Snapshot,
@@ -321,6 +326,14 @@ func migrateOverlays(
 
 		effSpec, _, err := engine.ApplyOverlay(toKind, toCompiled, candidateSnap, retargeted.Spec.Scope, retargeted)
 		if err != nil {
+			results = append(results, OverlayResult{
+				SourceOverlay: ovKey,
+				Compatible:    false,
+				Error:         asEngineError(err),
+			})
+			continue
+		}
+		if err := registry.ValidateSpec(toKind.Metadata.ID, toKind.Metadata.Version, newTarget.String(), effSpec); err != nil {
 			results = append(results, OverlayResult{
 				SourceOverlay: ovKey,
 				Compatible:    false,

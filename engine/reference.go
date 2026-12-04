@@ -141,8 +141,8 @@ func parseRefObject(artifact, path string, val any) (Reference, error) {
 
 // ValidateReferences extracts and verifies all typed references from snap against store.
 // Returns deduplicated target References in deterministic order.
-func ValidateReferences(store *DefinitionStore, registry *KindRegistry, snap Snapshot) ([]Reference, error) {
-	if store == nil || registry == nil {
+func ValidateReferences(store SnapshotReader, registry *KindRegistry, snap Snapshot) ([]Reference, error) {
+	if isNilSnapshotReader(store) || registry == nil {
 		return nil, newError(CodeDefInvalid, snap.Definition.Ref().String(), "", "reference validation requires non-nil store and registry")
 	}
 	kind, _, err := registry.Get(snap.Definition.Kind, snap.KindVersion)
@@ -152,7 +152,7 @@ func ValidateReferences(store *DefinitionStore, registry *KindRegistry, snap Sna
 	return validateReferencesForSpec(store, kind, snap.Definition.Ref().String(), snap.Definition.Spec)
 }
 
-func validateReferencesForSpec(store *DefinitionStore, kind Kind, artifact string, spec []byte) ([]Reference, error) {
+func validateReferencesForSpec(store SnapshotReader, kind Kind, artifact string, spec []byte) ([]Reference, error) {
 	extracted, err := ExtractReferences(kind, artifact, spec)
 	if err != nil {
 		return nil, err

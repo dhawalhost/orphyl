@@ -2,6 +2,8 @@ package decision_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/dhawalhost/orphyl/decision"
@@ -462,5 +464,372 @@ func TestStaticValidateCatchesBrokenParamPointer(t *testing.T) {
 	}
 	if err := decision.Validate(resolved); !engine.HasCode(err, decision.CodeDecisionParamNotFound) {
 		t.Fatalf("expected DECISION_PARAM_NOT_FOUND, got %v", err)
+	}
+}
+
+func TestStringRegexOpsAndInputFieldComparison(t *testing.T) {
+	reg, store := setupDecisionEnv(t)
+
+	if _, err := store.Put(engine.Definition{
+		APIVersion: engine.APIVersionV1,
+		Kind:       "decision_table",
+		Metadata:   engine.Metadata{ID: "routing_rules", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec: json.RawMessage(`{
+			"hitPolicy": "first",
+			"rules": [
+				{
+					"id": "same_region_and_prefix",
+					"when": {
+						"all": [
+							{"field": "/region", "op": "eq", "inputField": "/billing_region"},
+							{"field": "/code", "op": "starts_with", "value": "ENT-"},
+							{"field": "/code", "op": "ends_with", "value": "-US"},
+							{"field": "/email", "op": "matches", "value": "^[^@]+@acme\\.com$"},
+							{"field": "/tags", "op": "not_contains", "value": "blocked"},
+							{"field": "/note", "op": "not_matches", "value": "(?i)fraud"}
+						]
+					},
+					"output": {"tier": "fast_lane"}
+				}
+			],
+			"defaultOutput": {"tier": "standard"}
+		}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	resolved, err := engine.NewResolver(reg, store).Resolve(
+		engine.Reference{Kind: "decision_table", ID: "routing_rules", Version: "1.0.0"},
+		engine.Scope{},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Match case
+	res, err := decision.Evaluate(resolved, json.RawMessage(`{
+		"region": "us-east",
+		"billing_region": "us-east",
+		"code": "ENT-99-US",
+		"email": "alice@acme.com",
+		"tags": ["vip", "annual"],
+		"note": "verified customer"
+	}`))
+	if err != nil {
+		t.Fatalf("evaluate match failed: %v", err)
+	}
+	if !res.Matched || res.Output["tier"] != "fast_lane" {
+		t.Fatalf("expected fast_lane match, got %+v", res)
+	}
+	if res.Trace[0].Conditions[0].InputFieldRef != "/billing_region" {
+		t.Fatalf("expected InputFieldRef /billing_region in trace, got %+v", res.Trace[0].Conditions[0])
+	}
+
+	// Missing inputField RHS triggers Missing=true and falls back cleanly without error
+	missRes, err := decision.Evaluate(resolved, json.RawMessage(`{
+		"region": "us-east",
+		"code": "ENT-99-US",
+		"email": "alice@acme.com",
+		"tags": [],
+		"note": "ok"
+	}`))
+	if err != nil {
+		t.Fatalf("evaluate missing RHS failed: %v", err)
+	}
+	if missRes.Matched || !missRes.UsedDefault || !missRes.Trace[0].Conditions[0].Missing {
+		t.Fatalf("expected default + Missing trace when inputField missing, got %+v", missRes)
+	}
+
+	// Static invalid regex rejected in Validate
+	badRegexSpec := decision.TableSpec{
+		HitPolicy: decision.HitPolicyFirst,
+		Rules: []decision.Rule{{
+			ID:     "bad_rx",
+			When:   decision.ConditionNode{Field: "/email", Op: decision.OpMatches, Value: json.RawMessage(`"[unclosed"`)},
+			Output: map[string]any{"ok": true},
+		}},
+	}
+	if err := decision.ValidateSpec("decision_table/bad@1.0.0", badRegexSpec); !engine.HasCode(err, decision.CodeDecisionInvalid) {
+		t.Fatalf("expected %s for bad regex, got %v", decision.CodeDecisionInvalid, err)
+	}
+}
+
+func TestComputedOutputsAndParameterProvenance(t *testing.T) {
+	reg := engine.NewKindRegistry()
+	feeParamKind := engine.Kind{
+		APIVersion: engine.APIVersionV1, Kind: engine.KindType,
+		Metadata: engine.Metadata{ID: "fee_policy", Version: "1.0.0"},
+		Spec: engine.KindSpec{
+			Schema: json.RawMessage(`{
+				"type": "object",
+				"required": ["rate", "min_fee", "discount_label"],
+				"properties": {
+					"rate": {"type": "number"},
+					"min_fee": {"type": "number"},
+					"discount_label": {"type": "string"}
+				}
+			}`),
+			Overrides: []engine.OverrideRule{
+				{Path: "/rate", Operation: engine.OpReplaceScalar},
+				{Path: "/discount_label", Operation: engine.OpReplaceScalar},
+			},
+		},
+	}
+	if err := reg.Register(feeParamKind); err != nil {
+		t.Fatal(err)
+	}
+	if err := reg.Register(decision.DecisionTableKind(decision.KindOptions{
+		KindID:        "fee_calc",
+		Version:       "1.0.0",
+		ParameterKind: "fee_policy",
+	})); err != nil {
+		t.Fatal(err)
+	}
+
+	store := engine.NewDefinitionStore(reg)
+	paramDef := engine.Definition{
+		APIVersion: engine.APIVersionV1, Kind: "fee_policy",
+		Metadata: engine.Metadata{ID: "base_fees", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec:     json.RawMessage(`{"rate": 0.05, "min_fee": 10, "discount_label": "STD"}`),
+	}
+	tableDef := engine.Definition{
+		APIVersion: engine.APIVersionV1, Kind: "fee_calc",
+		Metadata: engine.Metadata{ID: "calc", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec: json.RawMessage(`{
+			"parameters": {"kind": "fee_policy", "id": "base_fees", "version": "1.0.0"},
+			"hitPolicy": "first",
+			"rules": [
+				{
+					"id": "express",
+					"when": {"field": "/amount", "op": "gte", "value": 100},
+					"output": {
+						"fee": {"$expr": "round(max(input(\"/amount\") * param(\"/rate\"), param(\"/min_fee\")))"},
+						"code": {"$expr": "concat(param(\"/discount_label\"), \"-\", input(\"/currency\"))"}
+					}
+				}
+			],
+			"defaultOutput": {
+				"fee": {"$expr": "param(\"/min_fee\")"},
+				"code": "MIN"
+			}
+		}`),
+	}
+	if _, err := store.Put(paramDef); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Put(tableDef); err != nil {
+		t.Fatal(err)
+	}
+
+	scope := engine.Scope{"plan": "pro"}
+	ov := engine.Overlay{
+		APIVersion: engine.APIVersionV1, Kind: engine.OverlayType,
+		Metadata: engine.Metadata{ID: "pro-rate", Version: "1.0.0"},
+		Spec:     engine.OverlaySpec{Target: paramDef.Ref(), Scope: scope, Changes: json.RawMessage(`{"rate": 0.02, "discount_label": "PRO"}`)},
+	}
+
+	resolved, err := engine.NewResolver(reg, store).Resolve(tableDef.Ref(), scope, []engine.Overlay{ov})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Note: conditions do NOT reference /rate or /discount_label — ONLY the computed $expr output does!
+	res, err := decision.Evaluate(resolved, json.RawMessage(`{"amount": 1000, "currency": "USD"}`))
+	if err != nil {
+		t.Fatalf("evaluate computed output failed: %v", err)
+	}
+	if res.Output["fee"] != json.Number("20") || res.Output["code"] != "PRO-USD" {
+		t.Fatalf("unexpected computed output: %#v", res.Output)
+	}
+	if res.ParameterProvenance["/spec/rate"].Overlay != "pro-rate@1.0.0" {
+		t.Fatalf("expected overlaid provenance for /spec/rate accessed in output $expr, got %+v", res.ParameterProvenance)
+	}
+	if res.ParameterProvenance["/spec/min_fee"].Source != engine.ProvenanceSourceBase {
+		t.Fatalf("expected base provenance for /spec/min_fee, got %+v", res.ParameterProvenance)
+	}
+
+	// DefaultOutput also evaluates $expr when no rule matches
+	defRes, err := decision.Evaluate(resolved, json.RawMessage(`{"amount": 50, "currency": "USD"}`))
+	if err != nil {
+		t.Fatalf("evaluate defaultOutput $expr failed: %v", err)
+	}
+	if !defRes.UsedDefault || defRes.Output["fee"] != json.Number("10") {
+		t.Fatalf("unexpected defaultOutput $expr result: %+v", defRes)
+	}
+
+	// Missing param pointer inside output $expr fails static Validate
+	if _, err := store.Put(engine.Definition{
+		APIVersion: engine.APIVersionV1, Kind: "fee_calc",
+		Metadata: engine.Metadata{ID: "bad_expr_param", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec: json.RawMessage(`{
+			"parameters": {"kind": "fee_policy", "id": "base_fees", "version": "1.0.0"},
+			"hitPolicy": "first",
+			"rules": [
+				{
+					"id": "r1",
+					"when": {"field": "/amount", "op": "gt", "value": 0},
+					"output": {"x": {"$expr": "param(\"/no_such_param\")"}}
+				}
+			]
+		}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	badGraph, err := engine.NewResolver(reg, store).Resolve(
+		engine.Reference{Kind: "fee_calc", ID: "bad_expr_param", Version: "1.0.0"},
+		engine.Scope{},
+		nil,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := decision.Validate(badGraph); !engine.HasCode(err, decision.CodeDecisionParamNotFound) {
+		t.Fatalf("expected %s for missing param in output $expr, got %v", decision.CodeDecisionParamNotFound, err)
+	}
+}
+
+func TestCustomDecisionOperatorsAndFunctions(t *testing.T) {
+	ev := decision.NewEvaluator()
+
+	// Reject overriding built-in operator or function
+	if err := ev.RegisterOperator(decision.OperatorDef{
+		Name: decision.OpEq,
+		Eval: func(a, b any) (bool, error) { return false, nil },
+	}); !engine.HasCode(err, decision.CodeDecisionInvalid) {
+		t.Fatalf("expected %s shadowing builtin op, got %v", decision.CodeDecisionInvalid, err)
+	}
+	if err := ev.RegisterFunc("lower", func(args []any) (any, error) { return "", nil }); !engine.HasCode(err, decision.CodeDecisionInvalid) {
+		t.Fatalf("expected %s shadowing builtin expr func, got %v", decision.CodeDecisionInvalid, err)
+	}
+
+	// Register customer binary operator ("email_domain") and unary operator ("is_business_hours")
+	if err := ev.RegisterOperator(decision.OperatorDef{
+		Name: "email_domain",
+		ValidateExpected: func(expected any) error {
+			s, ok := expected.(string)
+			if !ok || strings.TrimSpace(s) == "" {
+				return fmt.Errorf("domain must be non-empty string")
+			}
+			return nil
+		},
+		Eval: func(actual, expected any) (bool, error) {
+			email, ok := actual.(string)
+			if !ok {
+				return false, fmt.Errorf("actual must be email string")
+			}
+			domain := expected.(string)
+			return strings.HasSuffix(strings.ToLower(email), "@"+strings.ToLower(domain)), nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.RegisterOperator(decision.OperatorDef{
+		Name:  "non_empty_string",
+		Unary: true,
+		Eval: func(actual, _ any) (bool, error) {
+			s, ok := actual.(string)
+			return ok && strings.TrimSpace(s) != "", nil
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.RegisterFunc("tag_score", func(args []any) (any, error) {
+		if len(args) != 1 {
+			return nil, fmt.Errorf("expected 1 arg")
+		}
+		return json.Number(fmt.Sprintf("%d", len(args[0].([]any))*10)), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := engine.NewKindRegistry()
+	if err := reg.Register(decision.DecisionTableKind(decision.KindOptions{
+		CustomOperators:      []string{"email_domain"},
+		CustomUnaryOperators: []string{"non_empty_string"},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	store := engine.NewDefinitionStore(reg)
+	def := engine.Definition{
+		APIVersion: engine.APIVersionV1, Kind: decision.DefaultKindID,
+		Metadata: engine.Metadata{ID: "customer_custom", Version: "1.0.0", KindVersion: decision.DefaultKindVersion},
+		Spec: json.RawMessage(`{
+			"hitPolicy": "first",
+			"rules": [
+				{
+					"id": "acme_staff",
+					"when": {
+						"all": [
+							{"field": "/email", "op": "email_domain", "value": "acme.io"},
+							{"field": "/department", "op": "non_empty_string"}
+						]
+					},
+					"output": {
+						"queue": "internal",
+						"score": {"$expr": "tag_score(input(\"/tags\"))"}
+					}
+				}
+			],
+			"defaultOutput": {"queue": "external"}
+		}`),
+	}
+	if _, err := store.Put(def); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := engine.NewResolver(reg, store).Resolve(def.Ref(), engine.Scope{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Package default evaluator rejects unregistered custom operator cleanly
+	if _, err := decision.Evaluate(resolved, json.RawMessage(`{"email":"a@acme.io","department":"eng","tags":["x"]}`)); !engine.HasCode(err, decision.CodeDecisionUnsupportedOp) {
+		t.Fatalf("expected %s on defaultEvaluator, got %v", decision.CodeDecisionUnsupportedOp, err)
+	}
+
+	// Custom Evaluator matches rule and evaluates custom expr func
+	res, err := ev.Evaluate(resolved, json.RawMessage(`{"email":"Alice@ACME.IO","department":"eng","tags":["x","y"]}`))
+	if err != nil {
+		t.Fatalf("custom evaluator failed: %v", err)
+	}
+	if !res.Matched || res.Output["queue"] != "internal" || res.Output["score"] != json.Number("20") {
+		t.Fatalf("unexpected custom operator/func result: %+v", res)
+	}
+
+	// Test ValidateExpected on invalid target
+	badSpec := decision.TableSpec{
+		HitPolicy: decision.HitPolicyFirst,
+		Rules: []decision.Rule{{
+			ID:     "bad_dom",
+			When:   decision.ConditionNode{Field: "/email", Op: "email_domain", Value: json.RawMessage(`123`)},
+			Output: map[string]any{"ok": true},
+		}},
+	}
+	if err := ev.ValidateSpec("decision_table/bad@1.0.0", badSpec); !engine.HasCode(err, decision.CodeDecisionTypeMismatch) {
+		t.Fatalf("expected %s for custom ValidateExpected failure, got %v", decision.CodeDecisionTypeMismatch, err)
+	}
+
+	// Verify AllowCustomOperators mode allows arbitrary operator names in Kind schema while Evaluator validates them
+	regFlex := engine.NewKindRegistry()
+	if err := regFlex.Register(decision.DecisionTableKind(decision.KindOptions{
+		KindID:               "flex_table",
+		Version:              "1.0.0",
+		AllowCustomOperators: true,
+	})); err != nil {
+		t.Fatal(err)
+	}
+	storeFlex := engine.NewDefinitionStore(regFlex)
+	flexDef := engine.Definition{
+		APIVersion: engine.APIVersionV1, Kind: "flex_table",
+		Metadata: engine.Metadata{ID: "flex1", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec: json.RawMessage(`{
+			"hitPolicy": "first",
+			"rules": [
+				{"id": "r1", "when": {"field": "/email", "op": "email_domain", "value": "acme.io"}, "output": {"ok": true}}
+			]
+		}`),
+	}
+	if _, err := storeFlex.Put(flexDef); err != nil {
+		t.Fatalf("expected AllowCustomOperators schema put to succeed, got %v", err)
 	}
 }

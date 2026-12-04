@@ -9,11 +9,11 @@ import (
 )
 
 // ValidateLocalConstraints evaluates single-definition declarative constraints
-// (sum-equals, unique-by) against specJSON.
+// (sum-equals, unique-by, json-string) against specJSON.
 func ValidateLocalConstraints(kind Kind, artifact string, specJSON []byte) error {
 	hasLocal := false
 	for _, c := range kind.Spec.Constraints {
-		if c.Type == ConstraintSumEquals || c.Type == ConstraintUniqueBy {
+		if c.Type == ConstraintSumEquals || c.Type == ConstraintUniqueBy || c.Type == ConstraintJSONString {
 			hasLocal = true
 			break
 		}
@@ -35,6 +35,10 @@ func ValidateLocalConstraints(kind Kind, artifact string, specJSON []byte) error
 			}
 		case ConstraintUniqueBy:
 			if err := evalUniqueBy(artifact, doc, rule); err != nil {
+				return err
+			}
+		case ConstraintJSONString:
+			if err := evalJSONString(artifact, doc, rule); err != nil {
 				return err
 			}
 		}
@@ -126,6 +130,24 @@ func evalUniqueBy(artifact string, doc any, rule ConstraintRule) error {
 			)
 		}
 		seen[key] = m.path
+	}
+	return nil
+}
+
+func evalJSONString(artifact string, doc any, rule ConstraintRule) error {
+	tokens, err := ParsePointer(rule.Path)
+	if err != nil {
+		return wrapError(CodeKindInvalid, artifact, "/spec"+rule.Path, "invalid constraint path", err)
+	}
+	matches := collectConstraintValues(doc, tokens, "/spec")
+	for _, m := range matches {
+		s, ok := m.val.(string)
+		if !ok {
+			return newError(CodeConstraintViolation, artifact, m.path, fmt.Sprintf("json-string requires string value, got %T", m.val))
+		}
+		if !json.Valid([]byte(s)) {
+			return newError(CodeConstraintViolation, artifact, m.path, fmt.Sprintf("value at %s must contain valid JSON", m.path))
+		}
 	}
 	return nil
 }

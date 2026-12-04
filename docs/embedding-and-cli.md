@@ -96,6 +96,44 @@ When integrating Orphyl into an application, the host owns:
 
 > **Complete Runnable Examples:** See [examples/README.md](../examples/README.md) for a pack-backed HTTP microservice ([http-config-service](../examples/http-config-service/main.go)) and a programmatic code-first microservice client ([service-policy-client](../examples/service-policy-client/main.go)).
 
+### DB-Backed Host Integration (`SnapshotReader`, Validators, & Version Binding)
+
+Hosts backed by Postgres, MongoDB, or other databases do not need to preload an in-memory `DefinitionStore`:
+
+```go
+// 1. Register optional pure Go validation hooks alongside Kind JSON Schemas:
+_ = registry.RegisterValidator("model", "1.0.0", func(artifact string, specJSON []byte) error {
+	// Return &engine.Error{Code: engine.CodeConstraintViolation, ...} for field-level pointer attribution
+	return nil
+})
+
+// 2. Pin unpinned refs/overlays at write/request boundaries via active DB versions (no "latest" magic):
+pinnedDef, err := engine.PinDefinitionReferences(registry, rawDef, db.ResolveActiveVersion)
+snap, err := engine.ValidateDefinition(registry, pinnedDef) // canonicalized + hashed Snapshot for DB INSERT
+boundOverlays, err := engine.BindOverlayTargets(overlays, db.ResolveActiveVersion)
+
+// 3. Implement engine.SnapshotReader (Get + HasLogicalID) on your DB repo and wrap with NewCachedReader:
+reader := engine.NewCachedReader(dbReader)
+resolved, err := engine.NewResolver(registry, reader).Resolve(snap.Definition.Ref(), scope, boundOverlays)
+```
+
+### Custom Decision Operators & Computed Outputs (`decision/` + `expr/`)
+
+```go
+// Register customer-defined operators or expression functions on a decision.Evaluator:
+ev := decision.NewEvaluator()
+_ = ev.RegisterOperator(decision.OperatorDef{
+	Name: "email_domain",
+	Eval: func(actual, expected any) (bool, error) {
+		return strings.HasSuffix(strings.ToLower(actual.(string)), "@"+strings.ToLower(expected.(string))), nil
+	},
+})
+_ = ev.RegisterFunc("tag_score", func(args []any) (any, error) {
+	return json.Number(strconv.Itoa(len(args[0].([]any)) * 10)), nil
+})
+res, err := ev.Evaluate(resolved, inputJSON)
+```
+
 ---
 
 ## 2. CLI Reference (`cmd/orphyl`)
