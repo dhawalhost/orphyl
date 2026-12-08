@@ -610,31 +610,35 @@ func validateStaticAST(n node) error {
 	return nil
 }
 
-func collectParamPointers(n node, seen map[string]bool) {
+func collectParamPointers(n node, required, optional map[string]bool) {
 	switch cur := n.(type) {
 	case *arrayNode:
 		for _, el := range cur.elems {
-			collectParamPointers(el, seen)
+			collectParamPointers(el, required, optional)
 		}
 	case *unaryNode:
-		collectParamPointers(cur.expr, seen)
+		collectParamPointers(cur.expr, required, optional)
 	case *binaryNode:
-		collectParamPointers(cur.left, seen)
-		collectParamPointers(cur.right, seen)
+		collectParamPointers(cur.left, required, optional)
+		collectParamPointers(cur.right, required, optional)
 	case *ternaryNode:
-		collectParamPointers(cur.cond, seen)
-		collectParamPointers(cur.thenExpr, seen)
-		collectParamPointers(cur.elseExpr, seen)
+		collectParamPointers(cur.cond, required, optional)
+		collectParamPointers(cur.thenExpr, required, optional)
+		collectParamPointers(cur.elseExpr, required, optional)
 	case *callNode:
 		if (cur.name == "param" || cur.name == "has_param") && len(cur.args) >= 1 {
 			if lit, ok := cur.args[0].(*literalNode); ok {
 				if ptr, isStr := lit.val.(string); isStr {
-					seen[ptr] = true
+					if cur.name == "has_param" {
+						optional[ptr] = true
+					} else {
+						required[ptr] = true
+					}
 				}
 			}
 		}
 		for _, arg := range cur.args {
-			collectParamPointers(arg, seen)
+			collectParamPointers(arg, required, optional)
 		}
 	}
 }

@@ -1,0 +1,144 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "transform_pipeline",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["steps"],
+      "properties": {
+        "parameters": {
+          "type": "object",
+          "required": ["kind", "id", "version"],
+          "properties": {
+            "kind": { "const": "mapping_config" },
+            "id": { "type": "string" },
+            "version": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["build", "patch"]
+        },
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": ["id", "op", "from", "target"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "description": { "type": "string" },
+                  "op": { "const": "copy" },
+                  "when": { "type": "string", "minLength": 1 },
+                  "source": { "type": "string", "enum": ["input", "out"] },
+                  "from": { "type": "string", "minLength": 1 },
+                  "target": { "type": "string", "minLength": 1 },
+                  "default": {},
+                  "required": { "type": "boolean" }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["id", "op", "target"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "description": { "type": "string" },
+                  "op": { "const": "set" },
+                  "when": { "type": "string", "minLength": 1 },
+                  "target": { "type": "string", "minLength": 1 },
+                  "value": {},
+                  "param": { "type": "string", "minLength": 1 },
+                  "expr": { "type": "string", "minLength": 1 },
+                  "omitIfNull": { "type": "boolean" }
+                },
+                "oneOf": [
+                  { "required": ["value"] },
+                  { "required": ["param"] },
+                  { "required": ["expr"] }
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["id", "op", "target"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "description": { "type": "string" },
+                  "op": { "const": "remove" },
+                  "when": { "type": "string", "minLength": 1 },
+                  "target": { "type": "string", "minLength": 1 }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["id", "op", "template"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "description": { "type": "string" },
+                  "op": { "const": "project" },
+                  "when": { "type": "string", "minLength": 1 },
+                  "target": { "type": "string" },
+                  "template": { "not": { "type": "null" } }
+                },
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "required": ["id", "op", "from", "target"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "description": { "type": "string" },
+                  "op": { "const": "map-array" },
+                  "when": { "type": "string", "minLength": 1 },
+                  "source": { "type": "string", "enum": ["input", "out"] },
+                  "from": { "type": "string", "minLength": 1 },
+                  "target": { "type": "string", "minLength": 1 },
+                  "filter": { "type": "string", "minLength": 1 },
+                  "itemExpr": { "type": "string", "minLength": 1 },
+                  "itemTemplate": { "not": { "type": "null" } },
+                  "omitIfMissing": { "type": "boolean" }
+                },
+                "oneOf": [
+                  { "required": ["itemExpr"] },
+                  { "required": ["itemTemplate"] }
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "references": [
+      {
+        "path": "/parameters",
+        "target_kind": "mapping_config",
+        "required": false
+      }
+    ],
+    "overrides": [
+      {
+        "path": "/steps",
+        "operation": "array-entry-upsert",
+        "keyField": "id",
+        "allowRemove": true
+      }
+    ],
+    "constraints": [
+      {
+        "type": "unique-by",
+        "path": "/steps/*/id"
+      }
+    ]
+  }
+}

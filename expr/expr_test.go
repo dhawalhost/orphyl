@@ -251,3 +251,120 @@ func TestRegisterSpecValidatorsBundle(t *testing.T) {
 		t.Fatalf("expected 2 constraint violations from bundle, got %d: %v", len(errs), errs)
 	}
 }
+
+func TestTransformOrientedBuiltins(t *testing.T) {
+	t.Run("item and has_item", func(t *testing.T) {
+		pObj, err := expr.Parse(`has_item("/price") ? item("/price") * 2 : 0`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pObj.Eval(expr.Env{Item: map[string]any{"price": json.Number("12.5")}, HasItem: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !engine.DeepEqualJSON(got, json.Number("25")) {
+			t.Fatalf("expected 25, got %#v", got)
+		}
+
+		pScalar, _ := expr.Parse(`item("")`)
+		gotScalar, err := pScalar.Eval(expr.Env{Item: "raw-tag", HasItem: true})
+		if err != nil || gotScalar != "raw-tag" {
+			t.Fatalf("expected raw-tag, got %#v, %v", gotScalar, err)
+		}
+
+		pHas, _ := expr.Parse(`has_item("")`)
+		gotNilItem, err := pHas.Eval(expr.Env{Item: nil, HasItem: true})
+		if err != nil || gotNilItem != true {
+			t.Fatalf("expected true for explicit nil item with HasItem: true, got %#v, %v", gotNilItem, err)
+		}
+
+		gotUnset, err := pHas.Eval(expr.Env{})
+		if err != nil || gotUnset != false {
+			t.Fatalf("expected false when item is unset, got %#v, %v", gotUnset, err)
+		}
+	})
+
+	t.Run("out and has_out", func(t *testing.T) {
+		p, err := expr.Parse(`has_out("/orderId") ? concat("ord-", out("/orderId")) : "none"`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := p.Eval(expr.Env{Out: map[string]any{"orderId": "42"}})
+		if err != nil || got != "ord-42" {
+			t.Fatalf("expected ord-42, got %#v, %v", got, err)
+		}
+		gotEmpty, err := p.Eval(expr.Env{})
+		if err != nil || gotEmpty != "none" {
+			t.Fatalf("expected none, got %#v, %v", gotEmpty, err)
+		}
+	})
+
+	t.Run("split join and 2-arg round", func(t *testing.T) {
+		pSplitJoin, err := expr.Parse(`join(split(trim(" a,b,c "), ","), "|")`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pSplitJoin.Eval(expr.Env{})
+		if err != nil || got != "a|b|c" {
+			t.Fatalf("expected a|b|c, got %#v, %v", got, err)
+		}
+
+		pRound, err := expr.Parse(`round(1.235, 2)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotRound, err := pRound.Eval(expr.Env{})
+		if err != nil || !engine.DeepEqualJSON(gotRound, json.Number("1.24")) {
+			t.Fatalf("expected 1.24, got %#v, %v", gotRound, err)
+		}
+
+		pRoundBad, _ := expr.Parse(`round(1.23, 25)`)
+		if _, err := pRoundBad.Eval(expr.Env{}); !engine.HasCode(err, expr.CodeExprEval) {
+			t.Fatalf("expected %s for out-of-range precision, got %v", expr.CodeExprEval, err)
+		}
+	})
+
+	t.Run("native Go numerics equality and RequiredParamPointers", func(t *testing.T) {
+		pEq, err := expr.Parse(`input("/qty") == 2 && input("/rate") == 1.5 && input("/qty") != 3 && contains(input("/nums"), 2)`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pEq.Eval(expr.Env{
+			Input: map[string]any{
+				"qty":  2,
+				"rate": float64(1.5),
+				"nums": []any{1, int64(2), 3},
+			},
+		})
+		if err != nil || got != true {
+			t.Fatalf("expected true for Go native numeric comparisons, got %#v, %v", got, err)
+		}
+
+		pPtrs, err := expr.Parse(`has_param("/optional") ? param("/required") : param("/fallback")`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		allPtrs := pPtrs.ParamPointers()
+		reqPtrs := pPtrs.RequiredParamPointers()
+		if len(allPtrs) != 3 || allPtrs[1] != "/optional" {
+			t.Fatalf("expected 3 ParamPointers including /optional, got %#v", allPtrs)
+		}
+		if len(reqPtrs) != 2 || reqPtrs[0] != "/fallback" || reqPtrs[1] != "/required" {
+			t.Fatalf("expected 2 RequiredParamPointers [/fallback /required], got %#v", reqPtrs)
+		}
+
+		pGuarded, err := expr.Parse(`has_param("/x") ? param("/x") : "default"`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotAll := pGuarded.ParamPointers(); len(gotAll) != 1 || gotAll[0] != "/x" {
+			t.Fatalf("expected ParamPointers [/x], got %#v", gotAll)
+		}
+		if gotOpt := pGuarded.OptionalParamPointers(); len(gotOpt) != 1 || gotOpt[0] != "/x" {
+			t.Fatalf("expected OptionalParamPointers [/x], got %#v", gotOpt)
+		}
+		if gotReq := pGuarded.RequiredParamPointers(); gotReq != nil {
+			t.Fatalf("expected nil RequiredParamPointers when guarded by has_param, got %#v", gotReq)
+		}
+	})
+}

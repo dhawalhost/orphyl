@@ -19,12 +19,18 @@ var builtinFuncs = map[string]bool{
 	"has_param":   true,
 	"spec":        true,
 	"has_spec":    true,
+	"item":        true,
+	"has_item":    true,
+	"out":         true,
+	"has_out":     true,
 	"if":          true,
 	"coalesce":    true,
 	"lower":       true,
 	"upper":       true,
 	"trim":        true,
 	"concat":      true,
+	"split":       true,
+	"join":        true,
 	"contains":    true,
 	"starts_with": true,
 	"ends_with":   true,
@@ -144,9 +150,9 @@ func evalBinary(cur *binaryNode, env Env, custom map[string]Func) (any, error) {
 
 	switch cur.op {
 	case tokEQ:
-		return engine.DeepEqualJSON(lv, rv), nil
+		return valuesEqual(lv, rv), nil
 	case tokNEQ:
-		return !engine.DeepEqualJSON(lv, rv), nil
+		return !valuesEqual(lv, rv), nil
 	case tokPlus:
 		if ls, okL := lv.(string); okL {
 			rs, okR := rv.(string)
@@ -331,6 +337,58 @@ func evalBuiltinEager(name string, args []any, env Env) (any, error) {
 		}
 		return val, nil
 
+	case "item", "has_item":
+		ptr, err := requireOneStringArg(name, args)
+		if err != nil {
+			return nil, err
+		}
+		if err := engine.ValidatePointer(ptr); err != nil {
+			return nil, wrapError(CodeExprEval, ptr, fmt.Sprintf("invalid pointer %q in %s()", ptr, name), err)
+		}
+		if !env.HasItem && env.Item == nil {
+			if name == "has_item" {
+				return false, nil
+			}
+			return nil, nil
+		}
+		val, found, err := engine.GetAtPointer(env.Item, ptr)
+		if err != nil {
+			return nil, wrapError(CodeExprEval, ptr, fmt.Sprintf("invalid pointer %q in %s()", ptr, name), err)
+		}
+		if name == "has_item" {
+			return found, nil
+		}
+		if !found {
+			return nil, nil
+		}
+		return val, nil
+
+	case "out", "has_out":
+		ptr, err := requireOneStringArg(name, args)
+		if err != nil {
+			return nil, err
+		}
+		if err := engine.ValidatePointer(ptr); err != nil {
+			return nil, wrapError(CodeExprEval, ptr, fmt.Sprintf("invalid pointer %q in %s()", ptr, name), err)
+		}
+		if env.Out == nil {
+			if name == "has_out" {
+				return false, nil
+			}
+			return nil, nil
+		}
+		val, found, err := engine.GetAtPointer(env.Out, ptr)
+		if err != nil {
+			return nil, wrapError(CodeExprEval, ptr, fmt.Sprintf("invalid pointer %q in %s()", ptr, name), err)
+		}
+		if name == "has_out" {
+			return found, nil
+		}
+		if !found {
+			return nil, nil
+		}
+		return val, nil
+
 	case "lower", "upper", "trim":
 		s, err := requireOneStringArg(name, args)
 		if err != nil {
@@ -356,6 +414,48 @@ func evalBuiltinEager(name string, args []any, env Env) (any, error) {
 		}
 		return b.String(), nil
 
+	case "split":
+		if len(args) != 2 {
+			return nil, newError(CodeExprEval, "", fmt.Sprintf("split() expects 2 arguments, got %d", len(args)))
+		}
+		s, ok1 := args[0].(string)
+		sep, ok2 := args[1].(string)
+		if !ok1 || !ok2 {
+			return nil, newError(CodeExprTypeMismatch, "", "split() requires two string arguments")
+		}
+		rawParts := strings.Split(s, sep)
+		out := make([]any, len(rawParts))
+		for i, part := range rawParts {
+			out[i] = part
+		}
+		return out, nil
+
+	case "join":
+		if len(args) != 2 {
+			return nil, newError(CodeExprEval, "", fmt.Sprintf("join() expects 2 arguments, got %d", len(args)))
+		}
+		sep, ok := args[1].(string)
+		if !ok {
+			return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("join() requires string separator, got %T", args[1]))
+		}
+		var parts []string
+		switch arr := args[0].(type) {
+		case []any:
+			parts = make([]string, len(arr))
+			for i, el := range arr {
+				s, ok := el.(string)
+				if !ok {
+					return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("join() element %d must be string, got %T", i, el))
+				}
+				parts[i] = s
+			}
+		case []string:
+			parts = arr
+		default:
+			return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("join() requires string array first argument, got %T", args[0]))
+		}
+		return strings.Join(parts, sep), nil
+
 	case "contains":
 		if len(args) != 2 {
 			return nil, newError(CodeExprEval, "", fmt.Sprintf("contains() expects 2 arguments, got %d", len(args)))
@@ -369,7 +469,7 @@ func evalBuiltinEager(name string, args []any, env Env) (any, error) {
 			return strings.Contains(h, sub), nil
 		case []any:
 			for _, item := range h {
-				if engine.DeepEqualJSON(item, args[1]) {
+				if valuesEqual(item, args[1]) {
 					return true, nil
 				}
 			}
@@ -453,7 +553,7 @@ func evalBuiltinEager(name string, args []any, env Env) (any, error) {
 		}
 		return ratToJSONNumber(best), nil
 
-	case "abs", "round", "floor", "ceil":
+	case "abs", "floor", "ceil":
 		if len(args) != 1 {
 			return nil, newError(CodeExprEval, "", fmt.Sprintf("%s() expects 1 numeric argument, got %d", name, len(args)))
 		}
@@ -466,11 +566,46 @@ func evalBuiltinEager(name string, args []any, env Env) (any, error) {
 			return ratToJSONNumber(new(big.Rat).Abs(r)), nil
 		case "floor":
 			return json.Number(ratFloor(r).String()), nil
-		case "ceil":
+		default:
 			return json.Number(ratCeil(r).String()), nil
-		default: // round half away from zero
+		}
+
+	case "round":
+		if len(args) != 1 && len(args) != 2 {
+			return nil, newError(CodeExprEval, "", fmt.Sprintf("round() expects 1 or 2 numeric arguments, got %d", len(args)))
+		}
+		r, ok := toRat(args[0])
+		if !ok {
+			return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("round() expects numeric argument, got %T", args[0]))
+		}
+		if len(args) == 1 {
 			return json.Number(ratRound(r).String()), nil
 		}
+		placesRat, ok := toRat(args[1])
+		if !ok || !placesRat.IsInt() {
+			return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("round() decimal places must be an integer, got %v", args[1]))
+		}
+		if !placesRat.Num().IsInt64() {
+			return nil, newError(CodeExprEval, "", "round() decimal places must be between 0 and 18")
+		}
+		places := placesRat.Num().Int64()
+		if places < 0 || places > 18 {
+			return nil, newError(CodeExprEval, "", fmt.Sprintf("round() decimal places %d out of range [0, 18]", places))
+		}
+		if places == 0 {
+			return json.Number(ratRound(r).String()), nil
+		}
+		scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(places), nil)
+		scaled := new(big.Rat).Mul(r, new(big.Rat).SetInt(scale))
+		roundedInt := ratRound(scaled)
+		outRat := new(big.Rat).SetFrac(roundedInt, scale)
+		if outRat.IsInt() {
+			return json.Number(outRat.Num().String()), nil
+		}
+		s := outRat.FloatString(int(places))
+		s = strings.TrimRight(s, "0")
+		s = strings.TrimRight(s, ".")
+		return json.Number(s), nil
 
 	case "to_string":
 		if len(args) != 1 {
@@ -593,4 +728,43 @@ func ratRound(r *big.Rat) *big.Int {
 		return ratFloor(new(big.Rat).Add(r, half))
 	}
 	return ratCeil(new(big.Rat).Sub(r, half))
+}
+
+func valuesEqual(a, b any) bool {
+	if ra, okA := toRat(a); okA {
+		if rb, okB := toRat(b); okB {
+			return ra.Cmp(rb) == 0
+		}
+		return false
+	}
+	if _, okB := toRat(b); okB {
+		return false
+	}
+	switch va := a.(type) {
+	case []any:
+		vb, ok := b.([]any)
+		if !ok || len(va) != len(vb) {
+			return false
+		}
+		for i := range va {
+			if !valuesEqual(va[i], vb[i]) {
+				return false
+			}
+		}
+		return true
+	case map[string]any:
+		vb, ok := b.(map[string]any)
+		if !ok || len(va) != len(vb) {
+			return false
+		}
+		for k, valA := range va {
+			valB, exists := vb[k]
+			if !exists || !valuesEqual(valA, valB) {
+				return false
+			}
+		}
+		return true
+	default:
+		return engine.DeepEqualJSON(a, b)
+	}
 }

@@ -95,6 +95,11 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added opt-in `OverrideRule.AllowObjectValues` (`allowObjectValues: true`) permitting whole-object map entry replacement with inherited nested provenance (plus Studio UI JSON editing support).
 - Added non-breaking multi-error validation reporting (`ValidationErrors`, `CompiledSchema.ValidateAll`, `ValidateLocalConstraintsAll`, `ValidateGraphConstraintsAll`, `KindRegistry.ValidateSpecAll`, `ValidateDefinitionAll`, and `ValidateGraphAll`).
 
+### 14. P7 Data Transformation Engine (`transform/`, `packs/transforms/`, `orphyl transform`)
+- Extended pure `expr/` with pipeline & array-mapping builtins (`item()`, `has_item()`, `out()`, `has_out()`, `split()`, `join()`, and 2-arg `round(x, places)`).
+- Added pure Layer 2 `transform/` package (`github.com/dhawalhost/orphyl/transform`) importing only `engine/` and `expr/` (enforced by `TestTransformPackagePurityAndBoundaries`), with `build` and `patch` modes, 5 declarative ops (`copy`, `set`, `remove`, `project`, `map-array`), `when` / `filter` / `out(...)` step chaining, `{"$expr": "..."}` and `{"$param": "..."}` template directives, custom `Runner.RegisterFunc`, pre-compiled `CompiledPipeline` (`Compile` / `ExecuteMap`), and parameter `Provenance` + `StepTrace` attribution.
+- Added standard capability pack [packs/transforms](../packs/transforms) (`mapping_config@1.0.0`, `transform_pipeline@1.0.0`, `order_projection`, `eu_mapping` overlay), wired `orphyl transform` CLI and Studio `POST /api/v1/transforms/execute`, and added `./packs/transforms` validation to CI.
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)
@@ -131,4 +136,4 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 | **P4 — Multi-Target Composition & `diff`**    | Multi-target overlays (<=1 per target), complex generic graphs, and deterministic `diff`             | Done (v0) | Multi-target graphs resolve and diff deterministically     |
 | **P5 — Migration**                          | Explicit version upgrades (`migrate/` + `orphyl migrate`)                                            | Done (v0) | Old instances upgraded safely into immutable snapshots     |
 | **P6 — Product validation**                 | Test with other developers/users                                                                     | Pending   | Evidence of adoption and differentiation                  |
-| **P7 — Expansion**                          | Modular platform capabilities built on Core (`studio/`, `decision/`, `expr/`)                         | In Progress | UI (`studio/`), decision engine (`decision/`), pure expressions (`expr/`), workflows |
+| **P7 — Expansion**                          | Modular platform capabilities built on Core (`studio/`, `decision/`, `expr/`, `transform/`)           | In Progress | UI (`studio/`), decision (`decision/`), expressions (`expr/`), transforms (`transform/`), templates/UI/workflows |

@@ -23,6 +23,9 @@ type Env struct {
 	Input         map[string]any
 	Params        any
 	Spec          any
+	Item          any
+	HasItem       bool
+	Out           any
 	OnParamAccess func(ptr string)
 }
 
@@ -43,17 +46,60 @@ func (p *Program) String() string {
 // ParamPointers returns the sorted, deduplicated list of static JSON pointer strings
 // passed to param(...) or has_param(...) within this expression.
 func (p *Program) ParamPointers() []string {
+	req, opt := p.paramSets()
+	if len(req) == 0 && len(opt) == 0 {
+		return nil
+	}
+	union := make(map[string]bool, len(req)+len(opt))
+	for k := range req {
+		union[k] = true
+	}
+	for k := range opt {
+		union[k] = true
+	}
+	return sortedMapKeys(union)
+}
+
+// OptionalParamPointers returns the sorted, deduplicated list of static JSON pointer
+// strings passed to has_param(...) within this expression.
+func (p *Program) OptionalParamPointers() []string {
+	_, opt := p.paramSets()
+	return sortedMapKeys(opt)
+}
+
+// RequiredParamPointers returns the sorted, deduplicated list of static JSON pointer strings
+// passed to param(...) that are not guarded by has_param(...) within this expression.
+func (p *Program) RequiredParamPointers() []string {
+	req, opt := p.paramSets()
+	if len(req) == 0 {
+		return nil
+	}
+	filtered := make(map[string]bool, len(req))
+	for k := range req {
+		if !opt[k] {
+			filtered[k] = true
+		}
+	}
+	return sortedMapKeys(filtered)
+}
+
+func (p *Program) paramSets() (map[string]bool, map[string]bool) {
 	if p == nil || p.root == nil {
+		return nil, nil
+	}
+	req := make(map[string]bool)
+	opt := make(map[string]bool)
+	collectParamPointers(p.root, req, opt)
+	return req, opt
+}
+
+func sortedMapKeys(m map[string]bool) []string {
+	if len(m) == 0 {
 		return nil
 	}
-	seen := make(map[string]bool)
-	collectParamPointers(p.root, seen)
-	if len(seen) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(seen))
-	for ptr := range seen {
-		out = append(out, ptr)
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
 	}
 	sort.Strings(out)
 	return out

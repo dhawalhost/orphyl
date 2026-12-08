@@ -10,7 +10,8 @@ Import the core and platform packages:
 - `github.com/dhawalhost/orphyl/engine` — pure registry, store, graph, overlay, resolver, provenance, diff, and error types.
 - `github.com/dhawalhost/orphyl/pack` — optional filesystem pack loader (`LoadDir`, `LoadOverlayFile`, `ValidatePack`).
 - `github.com/dhawalhost/orphyl/migrate` — optional explicit Kind-version migration runner (`ValidateMigration`, `Run`, `LoadFile`, `WriteResult`).
-- `github.com/dhawalhost/orphyl/decision` — pure Layer 2 Decision Engine (`RegisterDefaultKinds`, `DecisionTableKind`, `Validate`, `Evaluate`, `EvaluateNode`).
+- `github.com/dhawalhost/orphyl/decision` — pure Layer 2 Decision Engine (`RegisterDefaultKinds`, `DecisionTableKind`, `Validate`, `Evaluate`, `Compile`).
+- `github.com/dhawalhost/orphyl/transform` — pure Layer 2 Data Transformation Engine (`RegisterDefaultKinds`, `PipelineKind`, `Validate`, `Execute`, `Compile`).
 - `github.com/dhawalhost/orphyl/studio` — optional HTTP API and embedded React + TypeScript + Tailwind Web UI (`NewServer`, `NewServerFromPack`, `Handler()`).
 
 > If your host app loads Kinds, Definitions, or Overlays from a database or embedded assets instead of disk, construct `engine.NewKindRegistry()` and `engine.NewDefinitionStore(reg)` directly and skip `pack.LoadDir`.
@@ -135,6 +136,20 @@ _ = ev.RegisterFunc("tag_score", func(args []any) (any, error) {
 // Pre-compile once on reload/startup for microsecond hot-path evaluation over Go maps:
 compiled, err := ev.Compile(resolved)
 res, err := compiled.EvaluateMap(map[string]any{"email": "Alice@ACME.IO", "tags": []any{"a", "b"}})
+```
+
+### Data Transformation Pipelines (`transform/` + `expr/`)
+
+```go
+// Pre-compile a resolved transform_pipeline once for low-latency Go map transformations:
+compiled, err := transform.Compile(resolved)
+res, err := compiled.ExecuteMap(map[string]any{
+	"order":    map[string]any{"id": "ord-100"},
+	"customer": map[string]any{"email": "  Alice@Acme.com "},
+	"items":    []any{map[string]any{"sku": "gpu-1", "qty": 2, "unitPrice": 100}},
+})
+// res.Output holds the projected JSON payload; res.ParameterProvenance tracks parameter origins;
+// res.Trace records per-step applied/skipped outcomes and item counts.
 ```
 
 ---
@@ -294,5 +309,26 @@ printf '{"amount":2500,"risk_score":40,"region":"us","verified":true}' | go run 
   --root decision_table/request_triage@1.0.0 \
   --scope tenant=enterprise \
   --overlay ./packs/decisions/overlays/enterprise_limits.json \
+  --input -
+```
+
+---
+
+### `transform`
+Resolves a `transform_pipeline` Definition (including referenced parameter snapshots and optional explicit `--scope key=value` / `--tenant` / `--env` `--overlay` files) and executes it deterministically against `--input` JSON (or stdin `-`)—returning the transformed JSON `output`, parameter `Provenance`, and per-step execution traces. Pass `--validate-only` to verify pipeline steps, expressions, and `param` pointers statically without runtime input.
+
+```bash
+# Base mapping configuration (USD currency, 1.08 taxMultiplier)
+printf '{"order":{"id":"ord-777"},"customer":{"email":" DEV@Orphyl.IO "},"items":[{"sku":"gpu-1","qty":2,"unitPrice":100}]}' | go run ./cmd/orphyl transform \
+  --pack ./packs/transforms \
+  --root transform_pipeline/order_projection@1.0.0 \
+  --input -
+
+# EU regional scope overlay (EUR currency, 1.2 taxMultiplier, overlay provenance)
+printf '{"order":{"id":"ord-777"},"customer":{"email":" DEV@Orphyl.IO "},"items":[{"sku":"gpu-1","qty":2,"unitPrice":100}]}' | go run ./cmd/orphyl transform \
+  --pack ./packs/transforms \
+  --root transform_pipeline/order_projection@1.0.0 \
+  --scope region=eu \
+  --overlay ./packs/transforms/overlays/eu_mapping.json \
   --input -
 ```

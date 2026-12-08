@@ -17,7 +17,8 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Effective Provenance & Deterministic `diff`** (`BuildProvenance`, `DiffGraphs`): Canonical per-definition RFC 6901 JSON Pointer provenance inside `ResolvedDefinition.Provenance`, plus deterministic structural and provenance diffing across versions or tenant overlays.
 - **Explicit Version Migration** (`migrate/` + `orphyl migrate`): Declarative Kind version upgrades (`rename-field`, `set-default`, `remove-field`, `map-value`) generating new immutable snapshots, overlay compatibility checks, and downstream dependent impact lists without mutating existing graphs.
 - **Orphyl Studio UI & API** (`studio/` + `orphyl studio`): Optional local React + TypeScript + Tailwind Control Plane UI (embedded in the Go binary) and HTTP API built on Core for schema-driven Definition authoring, bounded Overlay building, interactive DAG/provenance/diff exploration, migration dry-runs, and decision evaluation.
-- **Decision Engine & Pure Expressions** (`decision/`, `expr/`, `packs/decisions/`, `orphyl evaluate`): Pure deterministic decision table evaluator (`first`, `unique`, `priority`, `collect` hit policies; 16 built-in operators including string/regex + `inputField` comparisons; computed `{"$expr": "..."}` outputs; extensible customer operators via `decision.Evaluator.RegisterOperator`) with condition traces linked to Orphyl parameter provenance.
+- **Decision Engine & Pure Expressions** (`decision/`, `expr/`, `packs/decisions/`, `orphyl evaluate`): Pure deterministic decision table evaluator (`first`, `unique`, `priority`, `collect` hit policies; 16 built-in operators including string/regex + `inputField` comparisons; `when.expr`; computed `{"$expr": "..."}` outputs; pre-compiled `CompiledTable`; extensible customer operators via `decision.Evaluator.RegisterOperator`) with condition traces linked to Orphyl parameter provenance.
+- **Data Transformation Engine** (`transform/`, `packs/transforms/`, `orphyl transform`): Pure declarative JSON-to-JSON mapping pipelines (`build` and `patch` modes; `copy`, `set`, `remove`, `project`, `map-array` operations; `when` / `filter` / `out(...)` chaining; `{"$expr"}` & `{"$param"}` template directives; pre-compiled `CompiledPipeline`; Studio `POST /api/v1/transforms/execute`) with per-step traces and parameter provenance.
 
 ## Provisional v0 Design Decisions
 
@@ -81,6 +82,14 @@ printf '{"amount":2500,"risk_score":40,"region":"us","verified":true}' | go run 
   --root decision_table/request_triage@1.0.0 \
   --tenant enterprise \
   --overlay ./packs/decisions/overlays/enterprise_limits.json \
+  --input -
+
+# Transform an order payload with EU regional mapping overrides
+printf '{"order":{"id":"ord-777"},"customer":{"email":" DEV@Orphyl.IO "},"items":[{"sku":"gpu-1","qty":2,"unitPrice":100}]}' | go run ./cmd/orphyl transform \
+  --pack ./packs/transforms \
+  --root transform_pipeline/order_projection@1.0.0 \
+  --scope region=eu \
+  --overlay ./packs/transforms/overlays/eu_mapping.json \
   --input -
 
 # Launch Orphyl Studio (local HTTP API + schema-driven Web UI at http://127.0.0.1:8080)

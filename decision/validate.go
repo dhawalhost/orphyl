@@ -116,8 +116,8 @@ func (e *Evaluator) parseAndCheckExpr(artifact, errPath, src string, hasParams b
 		if err := validateNonRootPointer(artifact, errPath, ptr); err != nil {
 			return err
 		}
-		*paramPtrsOut = append(*paramPtrsOut, ptr)
 	}
+	*paramPtrsOut = append(*paramPtrsOut, prog.RequiredParamPointers()...)
 	return nil
 }
 

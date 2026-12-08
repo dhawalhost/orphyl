@@ -1,0 +1,59 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "transform_pipeline",
+  "metadata": {
+    "id": "order_projection",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "parameters": {
+      "kind": "mapping_config",
+      "id": "default_mapping",
+      "version": "1.0.0"
+    },
+    "mode": "build",
+    "steps": [
+      {
+        "id": "copy_order_id",
+        "description": "Copy order identifier or fall back to an anonymous ID",
+        "op": "copy",
+        "from": "/order/id",
+        "target": "/orderId",
+        "default": "unknown-order"
+      },
+      {
+        "id": "project_customer",
+        "description": "Build normalized customer summary with configured currency",
+        "op": "project",
+        "target": "/customer",
+        "template": {
+          "email": { "$expr": "lower(trim(input('/customer/email')))" },
+          "currency": { "$param": "/currency" },
+          "sourceLabel": { "$param": "/fieldLabels/source" }
+        }
+      },
+      {
+        "id": "map_items",
+        "description": "Filter active line items and compute taxed line totals",
+        "op": "map-array",
+        "from": "/items",
+        "target": "/lineItems",
+        "filter": "item('/qty') > 0",
+        "itemTemplate": {
+          "sku": { "$expr": "upper(item('/sku'))" },
+          "lineTotal": { "$expr": "round(item('/unitPrice') * item('/qty') * param('/taxMultiplier'), 2)" },
+          "tag": { "$param": "/defaultTag" }
+        }
+      },
+      {
+        "id": "set_audit_key",
+        "description": "Attach deterministic audit key chained from /orderId when metadata is enabled",
+        "op": "set",
+        "when": "param('/includeMetadata') == true",
+        "target": "/meta/auditKey",
+        "expr": "concat(out('/orderId'), ':', param('/currency'))"
+      }
+    ]
+  }
+}

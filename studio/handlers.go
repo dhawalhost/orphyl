@@ -12,6 +12,7 @@ import (
 	"github.com/dhawalhost/orphyl/decision"
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/migrate"
+	"github.com/dhawalhost/orphyl/transform"
 )
 
 const maxRequestBodyBytes = 2 << 20 // 2 MiB
@@ -564,6 +565,38 @@ func (s *Server) handleDecisionEvaluate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	res, err := decision.Evaluate(resolved, req.Input)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleTransformExecute(w http.ResponseWriter, r *http.Request) {
+	var req TransformExecuteRequest
+	if err := decodeStrictBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	root, err := engine.ParseReference(strings.TrimSpace(req.Root))
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	overlays, err := s.collectOverlays(req.OverlayKeys, req.InlineOverlays)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+
+	resolved, err := engine.NewResolver(s.registry, s.store).Resolve(root, req.Scope, overlays)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+
+	res, err := transform.Execute(resolved, req.Input)
 	if err != nil {
 		writeEngineError(w, err)
 		return

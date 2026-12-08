@@ -20,6 +20,7 @@ import (
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/pack"
 	"github.com/dhawalhost/orphyl/studio"
+	"github.com/dhawalhost/orphyl/transform"
 )
 
 type multiFlag []string
@@ -56,6 +57,8 @@ func main() {
 		err = runMigrate(args)
 	case "evaluate":
 		err = runEvaluate(args)
+	case "transform":
+		err = runTransform(args)
 	case "studio":
 		err = runStudio(args)
 	case "-h", "--help", "help":
@@ -82,6 +85,7 @@ Commands:
   diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   migrate   --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]
   evaluate  --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  transform --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   studio    --pack <dir> [--addr <host:port>] [--write]`)
 }
 
@@ -388,12 +392,43 @@ func runStudio(args []string) error {
 }
 
 func runEvaluate(args []string) error {
-	fs := flag.NewFlagSet("evaluate", flag.ContinueOnError)
+	return runGraphInputCommand(
+		"evaluate",
+		"decision table reference (<kind>/<id>@<version>)",
+		"validate decision table and param pointers without evaluating input",
+		args,
+		decision.Validate,
+		func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+			return decision.Evaluate(resolved, input)
+		},
+	)
+}
+
+func runTransform(args []string) error {
+	return runGraphInputCommand(
+		"transform",
+		"transform pipeline reference (<kind>/<id>@<version>)",
+		"validate transform pipeline and param pointers without executing input",
+		args,
+		transform.Validate,
+		func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+			return transform.Execute(resolved, input)
+		},
+	)
+}
+
+func runGraphInputCommand(
+	name, rootUsage, validateUsage string,
+	args []string,
+	validateFn func(engine.ResolvedGraph) error,
+	execFn func(engine.ResolvedGraph, json.RawMessage) (any, error),
+) error {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
-	rootStr := fs.String("root", "", "decision table reference (<kind>/<id>@<version>)")
+	rootStr := fs.String("root", "", rootUsage)
 	inputPath := fs.String("input", "", "runtime input JSON file path (or '-' for stdin)")
-	validateOnly := fs.Bool("validate-only", false, "validate decision table and param pointers without evaluating input")
+	validateOnly := fs.Bool("validate-only", false, validateUsage)
 	tenant := fs.String("tenant", "", "shorthand for --scope tenant=<t>")
 	env := fs.String("env", "", "shorthand for --scope environment=<e>")
 	var scopePairs multiFlag
@@ -433,7 +468,7 @@ func runEvaluate(args []string) error {
 	}
 
 	if *validateOnly {
-		if err := decision.Validate(resolved); err != nil {
+		if err := validateFn(resolved); err != nil {
 			return err
 		}
 		return writeJSON(map[string]any{
@@ -452,7 +487,7 @@ func runEvaluate(args []string) error {
 		return fmt.Errorf("read input JSON: %w", err)
 	}
 
-	res, err := decision.Evaluate(resolved, inputBytes)
+	res, err := execFn(resolved, inputBytes)
 	if err != nil {
 		return err
 	}

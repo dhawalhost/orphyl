@@ -17,6 +17,7 @@ import (
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/studio"
+	"github.com/dhawalhost/orphyl/transform"
 )
 
 func doJSON(t *testing.T, handler http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -442,5 +443,76 @@ func TestStudioDecisionEvaluateEndpoint(t *testing.T) {
 	})
 	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), decision.CodeDecisionInvalid) {
 		t.Fatalf("expected DECISION_INVALID on non-object input, got %d %s", badRec.Code, badRec.Body.String())
+	}
+}
+
+func TestTransformExecuteEndpoint(t *testing.T) {
+	srv, err := studio.NewServerFromPack("../packs/transforms", studio.Options{})
+	if err != nil {
+		t.Fatalf("NewServerFromPack transforms: %v", err)
+	}
+	h := srv.Handler()
+
+	sampleInput := json.RawMessage(`{
+		"order": {"id": "ord-901"},
+		"customer": {"email": "  ALICE@Example.com "},
+		"items": [
+			{"sku": "gpu-1", "qty": 2, "unitPrice": 100},
+			{"sku": "freebie", "qty": 0, "unitPrice": 0}
+		]
+	}`)
+
+	// Base mapping (USD, 1.08 tax)
+	baseRec := doJSON(t, h, http.MethodPost, "/api/v1/transforms/execute", studio.TransformExecuteRequest{
+		Root:  "transform_pipeline/order_projection@1.0.0",
+		Input: sampleInput,
+	})
+	if baseRec.Code != http.StatusOK {
+		t.Fatalf("transform base failed: %d %s", baseRec.Code, baseRec.Body.String())
+	}
+	var baseRes transform.Result
+	if err := json.Unmarshal(baseRec.Body.Bytes(), &baseRes); err != nil {
+		t.Fatal(err)
+	}
+	if baseRes.Output["orderId"] != "ord-901" {
+		t.Fatalf("unexpected base orderId: %#v", baseRes.Output["orderId"])
+	}
+	cust, _ := baseRes.Output["customer"].(map[string]any)
+	if cust["email"] != "alice@example.com" || cust["currency"] != "USD" {
+		t.Fatalf("unexpected base customer output: %#v", cust)
+	}
+	if meta, _ := baseRes.Output["meta"].(map[string]any); meta["auditKey"] != "ord-901:USD" {
+		t.Fatalf("unexpected base auditKey: %#v", meta)
+	}
+
+	// EU overlay (EUR, 1.2 tax) -> overlay provenance
+	euRec := doJSON(t, h, http.MethodPost, "/api/v1/transforms/execute", studio.TransformExecuteRequest{
+		Root:        "transform_pipeline/order_projection@1.0.0",
+		Scope:       engine.Scope{"region": "eu"},
+		OverlayKeys: []string{"Overlay/eu-mapping@1.0.0"},
+		Input:       sampleInput,
+	})
+	if euRec.Code != http.StatusOK {
+		t.Fatalf("transform eu overlay failed: %d %s", euRec.Code, euRec.Body.String())
+	}
+	var euRes transform.Result
+	if err := json.Unmarshal(euRec.Body.Bytes(), &euRes); err != nil {
+		t.Fatal(err)
+	}
+	euCust, _ := euRes.Output["customer"].(map[string]any)
+	if euCust["currency"] != "EUR" {
+		t.Fatalf("expected EUR customer currency, got %#v", euCust)
+	}
+	if euRes.ParameterProvenance["/spec/currency"].Source != engine.ProvenanceSourceOverlay {
+		t.Fatalf("expected overlay provenance on /spec/currency, got %+v", euRes.ParameterProvenance)
+	}
+
+	// Non-object input rejected with 400 TRANSFORM_INVALID
+	badRec := doJSON(t, h, http.MethodPost, "/api/v1/transforms/execute", studio.TransformExecuteRequest{
+		Root:  "transform_pipeline/order_projection@1.0.0",
+		Input: json.RawMessage(`["bad"]`),
+	})
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), transform.CodeTransformInvalid) {
+		t.Fatalf("expected TRANSFORM_INVALID on non-object input, got %d %s", badRec.Code, badRec.Body.String())
 	}
 }
