@@ -40,6 +40,14 @@ jobs:
       - name: Typecheck and build Studio UI
         run: npm --prefix studio/ui run build
 
+      - name: Check Studio UI dist is up to date
+        run: |
+          if [ -n "$(git status --porcelain studio/web/dist)" ]; then
+            echo "studio/web/dist is out of date; run 'make ui-build' and commit the updated bundle."
+            git status --short studio/web/dist
+            exit 1
+          fi
+
       - name: Vet Go packages
         run: go vet ./...
 
@@ -54,3 +62,4 @@ jobs:
           ./orphyl validate --pack ./packs/media
           ./orphyl validate --pack ./packs/service_policy
           ./orphyl validate --pack ./packs/traffic_routing
+          ./orphyl validate --pack ./packs/decisions

@@ -114,8 +114,8 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 
 ## Open Questions for Upcoming Milestones
 
-- **Per-target overlay limit:** Settled for v0: allow multiple non-overlapping overlays in `Resolve` with **at most 1 overlay per target definition** (`OVERLAY_STACKING_NOT_SUPPORTED` if two overlays target the same definition).
-- **Cross-definition semantic constraints:** Solved for v0 via `Kind.Spec.Constraints` (`ref-member-of`, `sum-equals`, `unique-by`); monitor real packs for any additional declarative primitives needed later.
+- **Per-target overlay composition:** Settled for v1: ordered per-target overlay stacking via explicit caller slice order (`ApplyOverlays` / `Resolver.Resolve`) with duplicate overlay detection (`OVERLAY_DUPLICATE`), opt-in explicit `{"$op": "remove"}`, keyed-array patching, and opt-in `allowObjectValues`; implicit overlay discovery remains disallowed.
+- **Declarative semantic constraints:** Implemented via `Kind.Spec.Constraints` (`sum-equals`, `unique-by`, `member-of`, `ref-member-of` with terminal `@keys`, and `json-string`), plus pure Go hooks (`KindRegistry.RegisterValidator`) and declarative expression bundles (`expr.RegisterSpecValidators`).
 - **Deterministic `diff` module:** Implemented in `engine/diff.go` (`DiffGraphs`, `DiffResolvedDefinitions`, `DiffDefinitions`) and exposed via `orphyl diff`.
 
 ---
