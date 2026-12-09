@@ -91,8 +91,18 @@ type callNode struct {
 
 func (*callNode) isNode() {}
 
-// Parse lexes, parses, and statically validates src into a reusable *Program.
+// Parse lexes, parses, and statically validates src into a reusable *Program using DefaultLimits().
 func Parse(src string) (*Program, error) {
+	return ParseWithLimits(src, DefaultLimits())
+}
+
+// ParseWithLimits lexes, parses, and statically validates src into a reusable *Program
+// while enforcing limits.MaxSourceBytes, limits.MaxASTDepth, and limits.MaxASTNodes.
+func ParseWithLimits(src string, limits Limits) (*Program, error) {
+	lim := resolveLimits(limits)
+	if len(src) > lim.MaxSourceBytes {
+		return nil, newError(CodeExprLimitExceeded, "", fmt.Sprintf("expression source length %d exceeds max %d bytes", len(src), lim.MaxSourceBytes))
+	}
 	if strings.TrimSpace(src) == "" {
 		return nil, newError(CodeExprSyntax, "", "expression cannot be empty")
 	}
@@ -100,7 +110,7 @@ func Parse(src string) (*Program, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &parser{tokens: tokens}
+	p := &parser{tokens: tokens, limits: lim}
 	root, err := p.parseTernary()
 	if err != nil {
 		return nil, err
@@ -108,7 +118,7 @@ func Parse(src string) (*Program, error) {
 	if tok := p.peek(); tok.kind != tokEOF {
 		return nil, newError(CodeExprSyntax, "", fmt.Sprintf("unexpected trailing token %q at position %d", tok.val, tok.pos))
 	}
-	if err := validateStaticAST(root); err != nil {
+	if err := validateStaticAST(root, lim, 1); err != nil {
 		return nil, err
 	}
 	return &Program{source: src, root: root}, nil
@@ -333,6 +343,31 @@ func isIdentPart(r rune) bool {
 type parser struct {
 	tokens []token
 	idx    int
+	limits Limits
+	depth  int
+	nodes  int
+}
+
+func (p *parser) enterDepth() error {
+	p.depth++
+	if p.depth > p.limits.MaxASTDepth {
+		return newError(CodeExprLimitExceeded, "", fmt.Sprintf("expression AST nesting depth exceeds max %d", p.limits.MaxASTDepth))
+	}
+	return nil
+}
+
+func (p *parser) leaveDepth() {
+	if p.depth > 0 {
+		p.depth--
+	}
+}
+
+func (p *parser) allocNode() error {
+	p.nodes++
+	if p.nodes > p.limits.MaxASTNodes {
+		return newError(CodeExprLimitExceeded, "", fmt.Sprintf("expression AST node count exceeds max %d", p.limits.MaxASTNodes))
+	}
+	return nil
 }
 
 func (p *parser) peek() token {
@@ -359,16 +394,25 @@ func (p *parser) parseTernary() (node, error) {
 		return cond, nil
 	}
 	p.next()
+	if err := p.enterDepth(); err != nil {
+		return nil, err
+	}
 	thenExpr, err := p.parseTernary()
 	if err != nil {
+		p.leaveDepth()
 		return nil, err
 	}
 	if p.peek().kind != tokColon {
+		p.leaveDepth()
 		return nil, newError(CodeExprSyntax, "", fmt.Sprintf("expected ':' in ternary expression at position %d", p.peek().pos))
 	}
 	p.next()
 	elseExpr, err := p.parseTernary()
+	p.leaveDepth()
 	if err != nil {
+		return nil, err
+	}
+	if err := p.allocNode(); err != nil {
 		return nil, err
 	}
 	return &ternaryNode{cond: cond, thenExpr: thenExpr, elseExpr: elseExpr}, nil
@@ -383,6 +427,9 @@ func (p *parser) parseOr() (node, error) {
 		op := p.next().kind
 		right, err := p.parseAnd()
 		if err != nil {
+			return nil, err
+		}
+		if err := p.allocNode(); err != nil {
 			return nil, err
 		}
 		left = &binaryNode{op: op, left: left, right: right}
@@ -401,6 +448,9 @@ func (p *parser) parseAnd() (node, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := p.allocNode(); err != nil {
+			return nil, err
+		}
 		left = &binaryNode{op: op, left: left, right: right}
 	}
 	return left, nil
@@ -415,6 +465,9 @@ func (p *parser) parseEquality() (node, error) {
 		op := p.next().kind
 		right, err := p.parseComparison()
 		if err != nil {
+			return nil, err
+		}
+		if err := p.allocNode(); err != nil {
 			return nil, err
 		}
 		left = &binaryNode{op: op, left: left, right: right}
@@ -437,6 +490,9 @@ func (p *parser) parseComparison() (node, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := p.allocNode(); err != nil {
+			return nil, err
+		}
 		left = &binaryNode{op: op, left: left, right: right}
 	}
 	return left, nil
@@ -451,6 +507,9 @@ func (p *parser) parseAdditive() (node, error) {
 		op := p.next().kind
 		right, err := p.parseMultiplicative()
 		if err != nil {
+			return nil, err
+		}
+		if err := p.allocNode(); err != nil {
 			return nil, err
 		}
 		left = &binaryNode{op: op, left: left, right: right}
@@ -473,6 +532,9 @@ func (p *parser) parseMultiplicative() (node, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := p.allocNode(); err != nil {
+			return nil, err
+		}
 		left = &binaryNode{op: op, left: left, right: right}
 	}
 	return left, nil
@@ -481,8 +543,15 @@ func (p *parser) parseMultiplicative() (node, error) {
 func (p *parser) parseUnary() (node, error) {
 	if p.peek().kind == tokBang || p.peek().kind == tokMinus {
 		op := p.next().kind
+		if err := p.enterDepth(); err != nil {
+			return nil, err
+		}
 		sub, err := p.parseUnary()
+		p.leaveDepth()
 		if err != nil {
+			return nil, err
+		}
+		if err := p.allocNode(); err != nil {
 			return nil, err
 		}
 		return &unaryNode{op: op, expr: sub}, nil
@@ -494,11 +563,21 @@ func (p *parser) parsePrimary() (node, error) {
 	tok := p.next()
 	switch tok.kind {
 	case tokNumber:
+		if err := p.allocNode(); err != nil {
+			return nil, err
+		}
 		return &literalNode{val: json.Number(tok.val)}, nil
 	case tokString:
+		if err := p.allocNode(); err != nil {
+			return nil, err
+		}
 		return &literalNode{val: tok.val}, nil
 	case tokLParen:
+		if err := p.enterDepth(); err != nil {
+			return nil, err
+		}
 		inner, err := p.parseTernary()
+		p.leaveDepth()
 		if err != nil {
 			return nil, err
 		}
@@ -510,9 +589,13 @@ func (p *parser) parsePrimary() (node, error) {
 	case tokLBracket:
 		var elems []node
 		if p.peek().kind != tokRBracket {
+			if err := p.enterDepth(); err != nil {
+				return nil, err
+			}
 			for {
 				el, err := p.parseTernary()
 				if err != nil {
+					p.leaveDepth()
 					return nil, err
 				}
 				elems = append(elems, el)
@@ -522,19 +605,32 @@ func (p *parser) parsePrimary() (node, error) {
 				}
 				break
 			}
+			p.leaveDepth()
 		}
 		if p.peek().kind != tokRBracket {
 			return nil, newError(CodeExprSyntax, "", fmt.Sprintf("expected ']' at position %d", p.peek().pos))
 		}
 		p.next()
+		if err := p.allocNode(); err != nil {
+			return nil, err
+		}
 		return &arrayNode{elems: elems}, nil
 	case tokIdent:
 		switch tok.val {
 		case "true":
+			if err := p.allocNode(); err != nil {
+				return nil, err
+			}
 			return &literalNode{val: true}, nil
 		case "false":
+			if err := p.allocNode(); err != nil {
+				return nil, err
+			}
 			return &literalNode{val: false}, nil
 		case "null":
+			if err := p.allocNode(); err != nil {
+				return nil, err
+			}
 			return &literalNode{val: nil}, nil
 		}
 		if p.peek().kind != tokLParen {
@@ -543,9 +639,13 @@ func (p *parser) parsePrimary() (node, error) {
 		p.next() // consume '('
 		var args []node
 		if p.peek().kind != tokRParen {
+			if err := p.enterDepth(); err != nil {
+				return nil, err
+			}
 			for {
 				arg, err := p.parseTernary()
 				if err != nil {
+					p.leaveDepth()
 					return nil, err
 				}
 				args = append(args, arg)
@@ -555,11 +655,15 @@ func (p *parser) parsePrimary() (node, error) {
 				}
 				break
 			}
+			p.leaveDepth()
 		}
 		if p.peek().kind != tokRParen {
 			return nil, newError(CodeExprSyntax, "", fmt.Sprintf("expected ')' after arguments to %s at position %d", tok.val, p.peek().pos))
 		}
 		p.next()
+		if err := p.allocNode(); err != nil {
+			return nil, err
+		}
 		return &callNode{name: tok.val, args: args}, nil
 	case tokEOF:
 		return nil, newError(CodeExprSyntax, "", fmt.Sprintf("unexpected end of expression at position %d", tok.pos))
@@ -568,29 +672,32 @@ func (p *parser) parsePrimary() (node, error) {
 	}
 }
 
-func validateStaticAST(n node) error {
+func validateStaticAST(n node, lim Limits, depth int) error {
+	if depth > lim.MaxASTDepth {
+		return newError(CodeExprLimitExceeded, "", fmt.Sprintf("expression AST depth %d exceeds max %d", depth, lim.MaxASTDepth))
+	}
 	switch cur := n.(type) {
 	case *arrayNode:
 		for _, el := range cur.elems {
-			if err := validateStaticAST(el); err != nil {
+			if err := validateStaticAST(el, lim, depth+1); err != nil {
 				return err
 			}
 		}
 	case *unaryNode:
-		return validateStaticAST(cur.expr)
+		return validateStaticAST(cur.expr, lim, depth+1)
 	case *binaryNode:
-		if err := validateStaticAST(cur.left); err != nil {
+		if err := validateStaticAST(cur.left, lim, depth+1); err != nil {
 			return err
 		}
-		return validateStaticAST(cur.right)
+		return validateStaticAST(cur.right, lim, depth+1)
 	case *ternaryNode:
-		if err := validateStaticAST(cur.cond); err != nil {
+		if err := validateStaticAST(cur.cond, lim, depth+1); err != nil {
 			return err
 		}
-		if err := validateStaticAST(cur.thenExpr); err != nil {
+		if err := validateStaticAST(cur.thenExpr, lim, depth+1); err != nil {
 			return err
 		}
-		return validateStaticAST(cur.elseExpr)
+		return validateStaticAST(cur.elseExpr, lim, depth+1)
 	case *callNode:
 		if cur.name == "matches" && len(cur.args) == 2 {
 			if lit, ok := cur.args[1].(*literalNode); ok {
@@ -602,7 +709,7 @@ func validateStaticAST(n node) error {
 			}
 		}
 		for _, arg := range cur.args {
-			if err := validateStaticAST(arg); err != nil {
+			if err := validateStaticAST(arg, lim, depth+1); err != nil {
 				return err
 			}
 		}

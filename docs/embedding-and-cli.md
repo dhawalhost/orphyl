@@ -207,6 +207,31 @@ res, err := compiled.EvaluateMap(map[string]any{
 // res.FieldProvenance, and res.ParameterProvenance capture UI state & provenance.
 ```
 
+### Multi-Tenant Execution Guardrails (`Limits`)
+
+Every Layer 2 engine enforces conservative defaults (`DefaultLimits()`) and supports stricter per-instance bounds for untrusted or multi-tenant specs:
+
+```go
+// Expressions directly:
+prog, err := expr.ParseWithLimits(src, expr.Limits{MaxSourceBytes: 8192, MaxASTDepth: 32, MaxASTNodes: 512})
+val, err := prog.EvalWithLimits(env, nil, expr.Limits{MaxEvalSteps: 2000, MaxStringBytes: 65536})
+
+// Decision, Transform, Template, Workflow, and Dynamic UI engines:
+eval := decision.NewEvaluator()
+_ = eval.SetLimits(decision.Limits{MaxRules: 200, MaxConditionDepth: 16, ExprLimits: expr.DefaultLimits()})
+
+run := transform.NewRunner()
+_ = run.SetLimits(transform.Limits{MaxSteps: 100, MaxArrayItems: 2000, MaxTemplateDepth: 16})
+
+rend := template.NewRenderer()
+_ = rend.SetLimits(template.Limits{MaxOutputBytes: 512 * 1024, MaxLoopIterations: 1000, MaxBlockDepth: 16})
+
+wf := workflow.NewEngine(workflow.WithLimits(workflow.Limits{MaxSteps: 64, MaxTemplateDepth: 16}))
+
+uiEng := ui.NewEngine()
+_ = uiEng.SetLimits(ui.Limits{MaxSections: 32, MaxFields: 128, MaxOptionsPerField: 250, MaxRulesPerField: 16, MaxActions: 16})
+```
+
 ---
 
 ## 2. CLI Reference (`cmd/orphyl`)

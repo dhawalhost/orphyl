@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/expr"
 	"github.com/dhawalhost/orphyl/ui"
 )
 
@@ -475,4 +476,103 @@ func TestUIConcurrentEvaluateAndImmutability(t *testing.T) {
 	if _, ok := second.FieldProvenance["/spec/title"]; !ok {
 		t.Fatalf("expected FieldProvenance['/spec/title'] preserved after previous result mutation")
 	}
+}
+
+func TestUILimits(t *testing.T) {
+	reg := engine.NewKindRegistry()
+	if err := ui.RegisterDefaultKinds(reg); err != nil {
+		t.Fatal(err)
+	}
+
+	eng := ui.NewEngine()
+	if err := eng.SetLimits(ui.Limits{
+		MaxSections:        1,
+		MaxFields:          2,
+		MaxOptionsPerField: 2,
+		MaxRulesPerField:   1,
+		MaxActions:         1,
+		ExprLimits:         expr.Limits{MaxEvalSteps: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	checkCode := func(name string, spec map[string]any, want string, evalInput json.RawMessage) {
+		t.Helper()
+		root := engine.Reference{Kind: ui.DefaultKindID, ID: name, Version: "1.0.0"}
+		graph := resolveUIGraph(t, reg, []engine.Definition{
+			makeUIDef(t, ui.DefaultKindID, name, "1.0.0", spec),
+		}, root, nil, nil)
+		if evalInput == nil {
+			if err := eng.Validate(graph); !engine.HasCode(err, want) {
+				t.Fatalf("%s: expected %s, got %v", name, want, err)
+			}
+			return
+		}
+		if _, err := eng.Evaluate(graph, evalInput); !engine.HasCode(err, want) {
+			t.Fatalf("%s: expected %s at evaluate, got %v", name, want, err)
+		}
+	}
+
+	checkCode("too_many_sections", map[string]any{
+		"title": "S",
+		"sections": []any{
+			map[string]any{"id": "s1", "title": "1"},
+			map[string]any{"id": "s2", "title": "2"},
+		},
+		"fields": []any{map[string]any{"id": "f1", "type": "text"}},
+	}, ui.CodeUILimitExceeded, nil)
+
+	checkCode("too_many_fields", map[string]any{
+		"title": "F",
+		"fields": []any{
+			map[string]any{"id": "f1", "type": "text"},
+			map[string]any{"id": "f2", "type": "text"},
+			map[string]any{"id": "f3", "type": "text"},
+		},
+	}, ui.CodeUILimitExceeded, nil)
+
+	checkCode("too_many_options", map[string]any{
+		"title": "O",
+		"fields": []any{
+			map[string]any{
+				"id":   "f1",
+				"type": "select",
+				"options": []any{
+					map[string]any{"value": "a"},
+					map[string]any{"value": "b"},
+					map[string]any{"value": "c"},
+				},
+			},
+		},
+	}, ui.CodeUILimitExceeded, nil)
+
+	checkCode("too_many_rules", map[string]any{
+		"title": "R",
+		"fields": []any{
+			map[string]any{
+				"id":   "f1",
+				"type": "text",
+				"rules": []any{
+					map[string]any{"expr": "true", "message": "m1"},
+					map[string]any{"expr": "true", "message": "m2"},
+				},
+			},
+		},
+	}, ui.CodeUILimitExceeded, nil)
+
+	checkCode("too_many_actions", map[string]any{
+		"title":  "A",
+		"fields": []any{map[string]any{"id": "f1", "type": "text"}},
+		"actions": []any{
+			map[string]any{"id": "a1", "kind": "submit", "label": "1"},
+			map[string]any{"id": "a2", "kind": "reset", "label": "2"},
+		},
+	}, ui.CodeUILimitExceeded, nil)
+
+	checkCode("expr_cap", map[string]any{
+		"title": "E",
+		"fields": []any{
+			map[string]any{"id": "f1", "type": "number", "valueExpr": "1 + 2 + 3"},
+		},
+	}, expr.CodeExprLimitExceeded, json.RawMessage(`{}`))
 }

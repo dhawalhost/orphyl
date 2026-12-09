@@ -76,6 +76,7 @@ type CompiledPipeline struct {
 	paramDoc    any
 	paramProv   map[string]engine.Provenance
 	customFuncs map[string]expr.Func
+	limits      Limits
 }
 
 // Compile validates and pre-compiles the root transform_pipeline in graph using built-in
@@ -113,6 +114,7 @@ func (r *Runner) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	}
 
 	artifact := nodeRef.String()
+	lim := r.currentLimits()
 	cp := &CompiledPipeline{
 		artifact:    artifact,
 		ref:         nodeRef,
@@ -121,10 +123,11 @@ func (r *Runner) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 		paramDoc:    paramDoc,
 		paramProv:   paramProv,
 		customFuncs: r.clonedFuncs(),
+		limits:      lim,
 	}
 
 	for i, s := range spec.Steps {
-		cs, err := compileStep(artifact, fmt.Sprintf("/spec/steps/%d", i), s, paramDoc, paramProv, exprCache)
+		cs, err := compileStep(artifact, fmt.Sprintf("/spec/steps/%d", i), s, paramDoc, paramProv, lim, exprCache)
 		if err != nil {
 			return nil, err
 		}
@@ -133,7 +136,7 @@ func (r *Runner) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	return cp, nil
 }
 
-func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[string]engine.Provenance, exprCache map[string]*expr.Program) (compiledStep, error) {
+func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[string]engine.Provenance, lim Limits, exprCache map[string]*expr.Program) (compiledStep, error) {
 	cs := compiledStep{
 		id:            s.ID,
 		op:            s.Op,
@@ -145,7 +148,7 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 	}
 
 	if s.When != "" {
-		prog, err := lookupOrParseExpr(s.When, exprCache)
+		prog, err := lookupOrParseExpr(s.When, lim, exprCache)
 		if err != nil {
 			return compiledStep{}, err
 		}
@@ -196,7 +199,7 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 			cs.paramVal = val
 			cs.paramProv = prov
 		} else if s.Expr != "" {
-			prog, err := lookupOrParseExpr(s.Expr, exprCache)
+			prog, err := lookupOrParseExpr(s.Expr, lim, exprCache)
 			if err != nil {
 				return compiledStep{}, err
 			}
@@ -204,7 +207,7 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 		}
 
 	case OpProject:
-		ct, err := compileTemplate(artifact, prefix+"/template", s.Template, paramDoc, paramProv, exprCache)
+		ct, err := compileTemplate(artifact, prefix+"/template", s.Template, paramDoc, paramProv, lim, exprCache)
 		if err != nil {
 			return compiledStep{}, err
 		}
@@ -212,20 +215,20 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 
 	case OpMapArray:
 		if s.Filter != "" {
-			prog, err := lookupOrParseExpr(s.Filter, exprCache)
+			prog, err := lookupOrParseExpr(s.Filter, lim, exprCache)
 			if err != nil {
 				return compiledStep{}, err
 			}
 			cs.filterProg = prog
 		}
 		if s.ItemExpr != "" {
-			prog, err := lookupOrParseExpr(s.ItemExpr, exprCache)
+			prog, err := lookupOrParseExpr(s.ItemExpr, lim, exprCache)
 			if err != nil {
 				return compiledStep{}, err
 			}
 			cs.itemExprProg = prog
 		} else {
-			ct, err := compileTemplate(artifact, prefix+"/itemTemplate", s.ItemTemplate, paramDoc, paramProv, exprCache)
+			ct, err := compileTemplate(artifact, prefix+"/itemTemplate", s.ItemTemplate, paramDoc, paramProv, lim, exprCache)
 			if err != nil {
 				return compiledStep{}, err
 			}
@@ -237,7 +240,7 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 	return cs, nil
 }
 
-func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramProv map[string]engine.Provenance, exprCache map[string]*expr.Program) (compiledTemplate, error) {
+func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramProv map[string]engine.Provenance, lim Limits, exprCache map[string]*expr.Program) (compiledTemplate, error) {
 	switch tv := val.(type) {
 	case map[string]any:
 		if exprRaw, hasExpr := tv["$expr"]; hasExpr {
@@ -245,7 +248,7 @@ func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramPr
 			if !ok {
 				return compiledTemplate{}, newError(CodeTransformInvalid, artifact, pathPrefix+"/$expr", "$expr value must be a string")
 			}
-			prog, err := lookupOrParseExpr(src, exprCache)
+			prog, err := lookupOrParseExpr(src, lim, exprCache)
 			if err != nil {
 				return compiledTemplate{}, err
 			}
@@ -281,7 +284,7 @@ func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramPr
 
 		fields := make([]compiledTemplateField, 0, len(keys))
 		for _, k := range keys {
-			sub, err := compileTemplate(artifact, engine.JoinPointer(pathPrefix, k), tv[k], paramDoc, paramProv, exprCache)
+			sub, err := compileTemplate(artifact, engine.JoinPointer(pathPrefix, k), tv[k], paramDoc, paramProv, lim, exprCache)
 			if err != nil {
 				return compiledTemplate{}, err
 			}
@@ -296,7 +299,7 @@ func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramPr
 	case []any:
 		elems := make([]compiledTemplate, len(tv))
 		for i, item := range tv {
-			sub, err := compileTemplate(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), item, paramDoc, paramProv, exprCache)
+			sub, err := compileTemplate(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), item, paramDoc, paramProv, lim, exprCache)
 			if err != nil {
 				return compiledTemplate{}, err
 			}
@@ -317,13 +320,13 @@ func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramPr
 	}
 }
 
-func lookupOrParseExpr(src string, cache map[string]*expr.Program) (*expr.Program, error) {
+func lookupOrParseExpr(src string, lim Limits, cache map[string]*expr.Program) (*expr.Program, error) {
 	if cache != nil {
 		if prog, ok := cache[src]; ok {
 			return prog, nil
 		}
 	}
-	return expr.Parse(src)
+	return expr.ParseWithLimits(src, lim.ExprLimits)
 }
 
 func resolveStaticParam(artifact, errPath, ptr string, paramDoc any, paramProv map[string]engine.Provenance) (any, map[string]engine.Provenance, error) {
@@ -551,6 +554,9 @@ func (cp *CompiledPipeline) ExecuteMap(input map[string]any) (Result, error) {
 			if !ok {
 				return Result{}, newError(CodeTransformTypeMismatch, cp.artifact, stepPrefix+"/from", fmt.Sprintf("map-array source must be array, got %T", rawArr))
 			}
+			if len(arr) > cp.limits.MaxArrayItems {
+				return Result{}, newError(CodeTransformLimitExceeded, cp.artifact, stepPrefix+"/from", fmt.Sprintf("map-array input count %d exceeds max %d", len(arr), cp.limits.MaxArrayItems))
+			}
 
 			st.ItemsIn = len(arr)
 			mapped := make([]any, 0, len(arr))
@@ -615,7 +621,7 @@ func (cp *CompiledPipeline) ExecuteMap(input map[string]any) (Result, error) {
 }
 
 func (cp *CompiledPipeline) evalProg(prog *expr.Program, errPath string, env expr.Env) (any, error) {
-	val, err := prog.EvalWithFuncs(env, cp.customFuncs)
+	val, err := prog.EvalWithLimits(env, cp.customFuncs, cp.limits.ExprLimits)
 	if err != nil {
 		var engErr *engine.Error
 		if errors.As(err, &engErr) {

@@ -95,12 +95,13 @@ func (r *Renderer) validateSpecCollectParamPtrs(artifact string, spec TemplateSp
 		return parsedSpec{}, nil, newError(CodeTemplateInvalid, artifact, "/spec", "template must specify non-empty body or parts")
 	}
 
+	lim := r.currentLimits()
 	parsed := parsedSpec{spec: spec}
 	hasParam := spec.Parameters != nil
 	var reqParams []string
 
 	if spec.Body != "" {
-		nodes, err := parseTemplateString(artifact, "/spec/body", spec.Body)
+		nodes, err := parseTemplateString(artifact, "/spec/body", spec.Body, lim)
 		if err != nil {
 			return parsedSpec{}, nil, err
 		}
@@ -120,7 +121,7 @@ func (r *Renderer) validateSpecCollectParamPtrs(artifact string, spec TemplateSp
 		parsed.parts = make([]compiledPart, 0, len(partNames))
 		for _, k := range partNames {
 			path := engine.JoinPointer("/spec/parts", k)
-			nodes, err := parseTemplateString(artifact, path, spec.Parts[k])
+			nodes, err := parseTemplateString(artifact, path, spec.Parts[k], lim)
 			if err != nil {
 				return parsedSpec{}, nil, err
 			}

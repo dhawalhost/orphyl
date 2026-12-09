@@ -34,6 +34,7 @@ type CompiledTemplate struct {
 	paramDoc    any
 	paramProv   map[string]engine.Provenance
 	customFuncs map[string]expr.Func
+	limits      Limits
 }
 
 // Compile validates and pre-compiles the root template_spec in graph using built-in
@@ -95,6 +96,7 @@ func (r *Renderer) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Refere
 		paramDoc:    paramDoc,
 		paramProv:   paramProv,
 		customFuncs: r.clonedFuncs(),
+		limits:      r.currentLimits(),
 	}, nil
 }
 
@@ -171,9 +173,11 @@ func (ct *CompiledTemplate) RenderMap(input map[string]any) (Result, error) {
 		Format:      ct.format,
 	}
 
+	budget := &renderBudget{limits: ct.limits}
+
 	if ct.hasBody {
 		var buf strings.Builder
-		if err := ct.renderNodes(&buf, "/spec/body", ct.bodyNodes, input, nil, false, funcs, onParam, recordSlot); err != nil {
+		if err := ct.renderNodes(&buf, "/spec/body", ct.bodyNodes, input, nil, false, funcs, onParam, recordSlot, budget); err != nil {
 			return Result{}, err
 		}
 		res.Rendered = buf.String()
@@ -183,7 +187,7 @@ func (ct *CompiledTemplate) RenderMap(input map[string]any) (Result, error) {
 		outParts := make(map[string]string, len(ct.parts))
 		for _, p := range ct.parts {
 			var buf strings.Builder
-			if err := ct.renderNodes(&buf, p.path, p.nodes, input, nil, false, funcs, onParam, recordSlot); err != nil {
+			if err := ct.renderNodes(&buf, p.path, p.nodes, input, nil, false, funcs, onParam, recordSlot, budget); err != nil {
 				return Result{}, err
 			}
 			outParts[p.name] = buf.String()
@@ -196,6 +200,29 @@ func (ct *CompiledTemplate) RenderMap(input map[string]any) (Result, error) {
 	return res, nil
 }
 
+type renderBudget struct {
+	outputBytes int
+	loopIters   int
+	limits      Limits
+}
+
+func (b *renderBudget) writeChecked(buf *strings.Builder, artifact, errPath, s string) error {
+	if len(s) > b.limits.MaxOutputBytes-b.outputBytes {
+		return newError(CodeTemplateLimitExceeded, artifact, errPath, fmt.Sprintf("rendered output exceeds max %d bytes", b.limits.MaxOutputBytes))
+	}
+	b.outputBytes += len(s)
+	buf.WriteString(s)
+	return nil
+}
+
+func (b *renderBudget) nextLoopIter(artifact, errPath string) error {
+	b.loopIters++
+	if b.loopIters > b.limits.MaxLoopIterations {
+		return newError(CodeTemplateLimitExceeded, artifact, errPath, fmt.Sprintf("template loop iterations exceeded max %d", b.limits.MaxLoopIterations))
+	}
+	return nil
+}
+
 func (ct *CompiledTemplate) renderNodes(
 	buf *strings.Builder,
 	errPath string,
@@ -206,6 +233,7 @@ func (ct *CompiledTemplate) renderNodes(
 	funcs map[string]expr.Func,
 	onParam func(string),
 	recordSlot func(string) (string, error),
+	budget *renderBudget,
 ) error {
 	env := expr.Env{
 		Input:         input,
@@ -218,17 +246,21 @@ func (ct *CompiledTemplate) renderNodes(
 	for _, n := range nodes {
 		switch cur := n.(type) {
 		case textNode:
-			buf.WriteString(cur.text)
+			if err := budget.writeChecked(buf, ct.artifact, errPath, cur.text); err != nil {
+				return err
+			}
 
 		case slotNode:
 			val, err := recordSlot(cur.name)
 			if err != nil {
 				return err
 			}
-			if cur.raw {
-				buf.WriteString(val)
-			} else {
-				buf.WriteString(escapeForFormat(ct.format, val))
+			out := val
+			if !cur.raw {
+				out = escapeForFormat(ct.format, val)
+			}
+			if err := budget.writeChecked(buf, ct.artifact, errPath, out); err != nil {
+				return err
 			}
 
 		case exprNode:
@@ -240,10 +272,12 @@ func (ct *CompiledTemplate) renderNodes(
 			if err != nil {
 				return err
 			}
-			if cur.raw {
-				buf.WriteString(strVal)
-			} else {
-				buf.WriteString(escapeForFormat(ct.format, strVal))
+			out := strVal
+			if !cur.raw {
+				out = escapeForFormat(ct.format, strVal)
+			}
+			if err := budget.writeChecked(buf, ct.artifact, errPath, out); err != nil {
+				return err
 			}
 
 		case ifNode:
@@ -258,7 +292,7 @@ func (ct *CompiledTemplate) renderNodes(
 					return newError(CodeTemplateTypeMismatch, ct.artifact, errPath, fmt.Sprintf("{{#if %s}} must evaluate to boolean, got %T", br.condSource, val))
 				}
 				if condBool {
-					if err := ct.renderNodes(buf, errPath, br.body, input, curItem, hasItem, funcs, onParam, recordSlot); err != nil {
+					if err := ct.renderNodes(buf, errPath, br.body, input, curItem, hasItem, funcs, onParam, recordSlot, budget); err != nil {
 						return err
 					}
 					matched = true
@@ -266,7 +300,7 @@ func (ct *CompiledTemplate) renderNodes(
 				}
 			}
 			if !matched && len(cur.elseBody) > 0 {
-				if err := ct.renderNodes(buf, errPath, cur.elseBody, input, curItem, hasItem, funcs, onParam, recordSlot); err != nil {
+				if err := ct.renderNodes(buf, errPath, cur.elseBody, input, curItem, hasItem, funcs, onParam, recordSlot, budget); err != nil {
 					return err
 				}
 			}
@@ -278,7 +312,7 @@ func (ct *CompiledTemplate) renderNodes(
 			}
 			if val == nil {
 				if len(cur.elseBody) > 0 {
-					if err := ct.renderNodes(buf, errPath, cur.elseBody, input, curItem, hasItem, funcs, onParam, recordSlot); err != nil {
+					if err := ct.renderNodes(buf, errPath, cur.elseBody, input, curItem, hasItem, funcs, onParam, recordSlot, budget); err != nil {
 						return err
 					}
 				}
@@ -290,14 +324,17 @@ func (ct *CompiledTemplate) renderNodes(
 			}
 			if len(arr) == 0 {
 				if len(cur.elseBody) > 0 {
-					if err := ct.renderNodes(buf, errPath, cur.elseBody, input, curItem, hasItem, funcs, onParam, recordSlot); err != nil {
+					if err := ct.renderNodes(buf, errPath, cur.elseBody, input, curItem, hasItem, funcs, onParam, recordSlot, budget); err != nil {
 						return err
 					}
 				}
 				continue
 			}
 			for _, item := range arr {
-				if err := ct.renderNodes(buf, errPath, cur.body, input, item, true, funcs, onParam, recordSlot); err != nil {
+				if err := budget.nextLoopIter(ct.artifact, errPath); err != nil {
+					return err
+				}
+				if err := ct.renderNodes(buf, errPath, cur.body, input, item, true, funcs, onParam, recordSlot, budget); err != nil {
 					return err
 				}
 			}
@@ -307,7 +344,7 @@ func (ct *CompiledTemplate) renderNodes(
 }
 
 func (ct *CompiledTemplate) evalProg(prog *expr.Program, errPath string, env expr.Env, funcs map[string]expr.Func) (any, error) {
-	val, err := prog.EvalWithFuncs(env, funcs)
+	val, err := prog.EvalWithLimits(env, funcs, ct.limits.ExprLimits)
 	if err != nil {
 		var engErr *engine.Error
 		if errors.As(err, &engErr) {

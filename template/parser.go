@@ -9,8 +9,6 @@ import (
 	"github.com/dhawalhost/orphyl/expr"
 )
 
-const maxBlockDepth = 32
-
 type tNode interface {
 	isTemplateNode()
 }
@@ -72,12 +70,12 @@ type tmplToken struct {
 	trimLeft bool
 }
 
-func parseTemplateString(artifact, errPath, src string) ([]tNode, error) {
+func parseTemplateString(artifact, errPath, src string, lim Limits) ([]tNode, error) {
 	tokens, err := tokenizeTemplate(artifact, errPath, src)
 	if err != nil {
 		return nil, err
 	}
-	nodes, stopTok, _, err := parseTemplateBlock(artifact, errPath, tokens, 0, nil, 0)
+	nodes, stopTok, _, err := parseTemplateBlock(artifact, errPath, tokens, 0, nil, 0, lim)
 	if err != nil {
 		return nil, err
 	}
@@ -224,9 +222,9 @@ func findClosingDelimiter(src string, start int, delim string) (int, bool, bool)
 	return 0, false, false
 }
 
-func parseTemplateBlock(artifact, errPath string, tokens []tmplToken, pos int, stopTags map[string]bool, depth int) ([]tNode, string, int, error) {
-	if depth > maxBlockDepth {
-		return nil, "", pos, newError(CodeTemplateSyntax, artifact, errPath, fmt.Sprintf("template block nesting exceeds maximum depth %d", maxBlockDepth))
+func parseTemplateBlock(artifact, errPath string, tokens []tmplToken, pos int, stopTags map[string]bool, depth int, lim Limits) ([]tNode, string, int, error) {
+	if depth > lim.MaxBlockDepth {
+		return nil, "", pos, newError(CodeTemplateLimitExceeded, artifact, errPath, fmt.Sprintf("template block nesting exceeds maximum depth %d", lim.MaxBlockDepth))
 	}
 
 	var nodes []tNode
@@ -253,11 +251,11 @@ func parseTemplateBlock(artifact, errPath string, tokens []tmplToken, pos int, s
 				if !ok {
 					return nil, "", pos, newError(CodeTemplateSyntax, artifact, errPath, "{{#if ...}} requires a condition expression")
 				}
-				condProg, err := parseExprForTemplate(artifact, errPath, condSrc)
+				condProg, err := parseExprForTemplate(artifact, errPath, condSrc, lim.ExprLimits)
 				if err != nil {
 					return nil, "", pos, err
 				}
-				node, nextPos, err := parseIfChain(artifact, errPath, tokens, pos+1, condSrc, condProg, depth+1)
+				node, nextPos, err := parseIfChain(artifact, errPath, tokens, pos+1, condSrc, condProg, depth+1, lim)
 				if err != nil {
 					return nil, "", pos, err
 				}
@@ -270,11 +268,11 @@ func parseTemplateBlock(artifact, errPath string, tokens []tmplToken, pos int, s
 				if !ok {
 					return nil, "", pos, newError(CodeTemplateSyntax, artifact, errPath, "{{#each ...}} requires an array expression")
 				}
-				listProg, err := parseExprForTemplate(artifact, errPath, listSrc)
+				listProg, err := parseExprForTemplate(artifact, errPath, listSrc, lim.ExprLimits)
 				if err != nil {
 					return nil, "", pos, err
 				}
-				node, nextPos, err := parseEachBlock(artifact, errPath, tokens, pos+1, listSrc, listProg, depth+1)
+				node, nextPos, err := parseEachBlock(artifact, errPath, tokens, pos+1, listSrc, listProg, depth+1, lim)
 				if err != nil {
 					return nil, "", pos, err
 				}
@@ -297,7 +295,7 @@ func parseTemplateBlock(artifact, errPath string, tokens []tmplToken, pos int, s
 			continue
 		}
 
-		prog, err := parseExprForTemplate(artifact, errPath, tag)
+		prog, err := parseExprForTemplate(artifact, errPath, tag, lim.ExprLimits)
 		if err != nil {
 			return nil, "", pos, err
 		}
@@ -311,7 +309,7 @@ func parseTemplateBlock(artifact, errPath string, tokens []tmplToken, pos int, s
 	return nodes, "", pos, nil
 }
 
-func parseIfChain(artifact, errPath string, tokens []tmplToken, pos int, condSrc string, condProg *expr.Program, depth int) (ifNode, int, error) {
+func parseIfChain(artifact, errPath string, tokens []tmplToken, pos int, condSrc string, condProg *expr.Program, depth int, lim Limits) (ifNode, int, error) {
 	branches := []ifBranch{{cond: condProg, condSource: condSrc}}
 	var elseBody []tNode
 
@@ -319,7 +317,7 @@ func parseIfChain(artifact, errPath string, tokens []tmplToken, pos int, condSrc
 		"#elseif": true,
 		"#else":   true,
 		"/if":     true,
-	}, depth)
+	}, depth, lim)
 	if err != nil {
 		return ifNode{}, pos, err
 	}
@@ -337,7 +335,7 @@ func parseIfChain(artifact, errPath string, tokens []tmplToken, pos int, condSrc
 			if !ok {
 				return ifNode{}, pos, newError(CodeTemplateSyntax, artifact, errPath, "{{#elseif ...}} requires a condition expression")
 			}
-			nextProg, err := parseExprForTemplate(artifact, errPath, nextCondSrc)
+			nextProg, err := parseExprForTemplate(artifact, errPath, nextCondSrc, lim.ExprLimits)
 			if err != nil {
 				return ifNode{}, pos, err
 			}
@@ -345,7 +343,7 @@ func parseIfChain(artifact, errPath string, tokens []tmplToken, pos int, condSrc
 				"#elseif": true,
 				"#else":   true,
 				"/if":     true,
-			}, depth)
+			}, depth, lim)
 			if err != nil {
 				return ifNode{}, pos, err
 			}
@@ -359,7 +357,7 @@ func parseIfChain(artifact, errPath string, tokens []tmplToken, pos int, condSrc
 			}
 			eBody, nextStop, nextP, err := parseTemplateBlock(artifact, errPath, tokens, pos, map[string]bool{
 				"/if": true,
-			}, depth)
+			}, depth, lim)
 			if err != nil {
 				return ifNode{}, pos, err
 			}
@@ -373,11 +371,11 @@ func parseIfChain(artifact, errPath string, tokens []tmplToken, pos int, condSrc
 	}
 }
 
-func parseEachBlock(artifact, errPath string, tokens []tmplToken, pos int, listSrc string, listProg *expr.Program, depth int) (eachNode, int, error) {
+func parseEachBlock(artifact, errPath string, tokens []tmplToken, pos int, listSrc string, listProg *expr.Program, depth int, lim Limits) (eachNode, int, error) {
 	body, stopTag, nextPos, err := parseTemplateBlock(artifact, errPath, tokens, pos, map[string]bool{
 		"#else": true,
 		"/each": true,
-	}, depth)
+	}, depth, lim)
 	if err != nil {
 		return eachNode{}, pos, err
 	}
@@ -390,7 +388,7 @@ func parseEachBlock(artifact, errPath string, tokens []tmplToken, pos int, listS
 		}
 		elseBody, stopTag, pos, err = parseTemplateBlock(artifact, errPath, tokens, pos, map[string]bool{
 			"/each": true,
-		}, depth)
+		}, depth, lim)
 		if err != nil {
 			return eachNode{}, pos, err
 		}
@@ -450,8 +448,8 @@ func extractElseIfArg(tag string) (string, bool) {
 	return extractDirectiveArg(tag, "#elseif")
 }
 
-func parseExprForTemplate(artifact, errPath, src string) (*expr.Program, error) {
-	prog, err := expr.Parse(src)
+func parseExprForTemplate(artifact, errPath, src string, exprLimits expr.Limits) (*expr.Program, error) {
+	prog, err := expr.ParseWithLimits(src, exprLimits)
 	if err != nil {
 		var engErr *engine.Error
 		if errors.As(err, &engErr) {

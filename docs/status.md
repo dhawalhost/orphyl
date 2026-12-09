@@ -115,6 +115,10 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Implemented pure Layer 2 Dynamic UI package (`ui/`) supporting `ui_config` and `ui_spec` definitions, `expr/`-backed visibility/requiredness/read-only/validation rules, static/dynamic options, overlay-aware configuration, and deterministic layout/field/section evaluation.
 - Added canonical `packs/ui/` capability pack (`ui_config/default@1.0.0`, `ui_spec/onboarding_form@1.0.0`, and EU overlays), `orphyl ui` CLI subcommand, Studio `POST /api/v1/ui/evaluate` endpoint + `UIView.tsx` interactive Playground, purity boundary test, unit/integration tests, and benchmarks.
 
+### 19. Multi-Tenant Execution Guardrails & Open-Core Boundary
+- Added configurable, pure execution guardrails (`DefaultLimits()`, `Limits`, `SetLimits` / `WithLimits` / `ParseWithLimits` / `EvalWithLimits`, and `*_LIMIT_EXCEEDED` error codes) across all 6 Layer 2 engines (`expr/`, `decision/`, `transform/`, `template/`, `workflow/`, `ui/`) covering AST size/depth, eval steps, string output bytes, rule/step/field/option counts, condition/template/block nesting depth, and loop/array bounds.
+- Documented the two-repository Open-Core split (`orphyl` Apache 2.0 vs. closed-source Layer 3 SaaS Control Plane) in [open-core-architecture.md](open-core-architecture.md) and documented guardrail APIs in [embedding-and-cli.md](embedding-and-cli.md).
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)

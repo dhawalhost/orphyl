@@ -368,3 +368,51 @@ func TestTransformOrientedBuiltins(t *testing.T) {
 		}
 	})
 }
+
+func TestExprLimits(t *testing.T) {
+	def := expr.DefaultLimits()
+	if def.MaxSourceBytes <= 0 || def.MaxASTDepth <= 0 || def.MaxASTNodes <= 0 || def.MaxEvalSteps <= 0 || def.MaxStringBytes <= 0 {
+		t.Fatalf("expected positive default limits, got %+v", def)
+	}
+
+	if _, err := expr.ParseWithLimits("1 + 2", expr.Limits{MaxSourceBytes: 4}); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for source bytes limit, got %v", expr.CodeExprLimitExceeded, err)
+	}
+
+	if _, err := expr.ParseWithLimits("(((1)))", expr.Limits{MaxASTDepth: 2}); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for paren AST depth limit, got %v", expr.CodeExprLimitExceeded, err)
+	}
+
+	if _, err := expr.ParseWithLimits("!!!!true", expr.Limits{MaxASTDepth: 2}); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for unary AST depth limit, got %v", expr.CodeExprLimitExceeded, err)
+	}
+
+	if _, err := expr.ParseWithLimits("1 + 2 + 3", expr.Limits{MaxASTNodes: 3}); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for AST node limit, got %v", expr.CodeExprLimitExceeded, err)
+	}
+
+	p, err := expr.Parse("1 + 2 + 3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.EvalWithLimits(expr.Env{}, nil, expr.Limits{MaxEvalSteps: 3}); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for eval steps limit, got %v", expr.CodeExprLimitExceeded, err)
+	}
+
+	// MaxStringBytes across +, concat, join, replace
+	strCases := []string{
+		`'abcdef' + 'ghijk'`,
+		`concat('abcdef', 'ghijk')`,
+		`join(['abcdef', 'ghijk'], '-')`,
+		`replace('aaaa', 'a', 'bbb')`,
+	}
+	for _, src := range strCases {
+		sp, err := expr.Parse(src)
+		if err != nil {
+			t.Fatalf("parse %s: %v", src, err)
+		}
+		if _, err := sp.EvalWithLimits(expr.Env{}, nil, expr.Limits{MaxStringBytes: 10}); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+			t.Fatalf("expected %s for string size limit on %s, got %v", expr.CodeExprLimitExceeded, src, err)
+		}
+	}
+}

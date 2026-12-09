@@ -89,6 +89,7 @@ type CompiledUI struct {
 	paramProv     map[string]engine.Provenance
 	fieldProv     map[string]engine.Provenance
 	customFuncs   map[string]expr.Func
+	limits        Limits
 }
 
 // Compile compiles and validates the root ui_spec Definition of graph.
@@ -162,6 +163,16 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	if len(spec.Fields) == 0 {
 		return nil, newError(CodeUIInvalid, artifact, "/spec/fields", "ui spec must declare at least one field")
 	}
+	lim := e.currentLimits()
+	if len(spec.Sections) > lim.MaxSections {
+		return nil, newError(CodeUILimitExceeded, artifact, "/spec/sections", fmt.Sprintf("ui section count %d exceeds max %d", len(spec.Sections), lim.MaxSections))
+	}
+	if len(spec.Fields) > lim.MaxFields {
+		return nil, newError(CodeUILimitExceeded, artifact, "/spec/fields", fmt.Sprintf("ui field count %d exceeds max %d", len(spec.Fields), lim.MaxFields))
+	}
+	if len(spec.Actions) > lim.MaxActions {
+		return nil, newError(CodeUILimitExceeded, artifact, "/spec/actions", fmt.Sprintf("ui action count %d exceeds max %d", len(spec.Actions), lim.MaxActions))
+	}
 
 	var paramDoc any
 	var paramProv map[string]engine.Provenance
@@ -208,7 +219,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 			title:   title,
 		}
 		if s.VisibleWhen != "" {
-			prog, err := compileCheckedExpr(artifact, secPath+"/visibleWhen", s.VisibleWhen, paramDoc, nil, exprCache)
+			prog, err := compileCheckedExpr(artifact, secPath+"/visibleWhen", s.VisibleWhen, paramDoc, nil, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -296,7 +307,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 
 		fieldOpt := secOpt
 		if f.VisibleWhen != "" {
-			prog, err := compileCheckedExpr(artifact, fieldPath+"/visibleWhen", f.VisibleWhen, paramDoc, secOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, fieldPath+"/visibleWhen", f.VisibleWhen, paramDoc, secOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -304,35 +315,35 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 			fieldOpt = mergeOptSets(secOpt, optionalSet(prog))
 		}
 		if f.DisabledWhen != "" {
-			prog, err := compileCheckedExpr(artifact, fieldPath+"/disabledWhen", f.DisabledWhen, paramDoc, fieldOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, fieldPath+"/disabledWhen", f.DisabledWhen, paramDoc, fieldOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
 			cf.disabledProg = prog
 		}
 		if f.ReadOnlyWhen != "" {
-			prog, err := compileCheckedExpr(artifact, fieldPath+"/readOnlyWhen", f.ReadOnlyWhen, paramDoc, fieldOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, fieldPath+"/readOnlyWhen", f.ReadOnlyWhen, paramDoc, fieldOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
 			cf.readOnlyProg = prog
 		}
 		if f.RequiredWhen != "" {
-			prog, err := compileCheckedExpr(artifact, fieldPath+"/requiredWhen", f.RequiredWhen, paramDoc, fieldOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, fieldPath+"/requiredWhen", f.RequiredWhen, paramDoc, fieldOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
 			cf.requiredProg = prog
 		}
 		if f.DefaultExpr != "" {
-			prog, err := compileCheckedExpr(artifact, fieldPath+"/defaultExpr", f.DefaultExpr, paramDoc, fieldOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, fieldPath+"/defaultExpr", f.DefaultExpr, paramDoc, fieldOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
 			cf.defaultProg = prog
 		}
 		if f.ValueExpr != "" {
-			prog, err := compileCheckedExpr(artifact, fieldPath+"/valueExpr", f.ValueExpr, paramDoc, fieldOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, fieldPath+"/valueExpr", f.ValueExpr, paramDoc, fieldOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -404,7 +415,10 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 		}
 
 		if len(f.Options) > 0 {
-			opts, err := compileOptionsList(artifact, fieldPath+"/options", f.Options, spec.Labels, paramDoc, fieldOpt, exprCache)
+			if len(f.Options) > lim.MaxOptionsPerField {
+				return nil, newError(CodeUILimitExceeded, artifact, fieldPath+"/options", fmt.Sprintf("field %q option count %d exceeds max %d", f.ID, len(f.Options), lim.MaxOptionsPerField))
+			}
+			opts, err := compileOptionsList(artifact, fieldPath+"/options", f.Options, spec.Labels, paramDoc, fieldOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -418,6 +432,9 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 			if !ok {
 				return nil, newError(CodeUIInvalid, artifact, fieldPath+"/optionsParam", fmt.Sprintf("parameter %q for optionsParam must be an array", f.OptionsParam))
 			}
+			if len(arr) > lim.MaxOptionsPerField {
+				return nil, newError(CodeUILimitExceeded, artifact, fieldPath+"/optionsParam", fmt.Sprintf("field %q option count %d exceeds max %d", f.ID, len(arr), lim.MaxOptionsPerField))
+			}
 			optSpecs := make([]OptionSpec, len(arr))
 			for j, el := range arr {
 				optSpec, err := decodeOptionParamElement(artifact, fmt.Sprintf("%s/optionsParam/%d", fieldPath, j), el)
@@ -426,7 +443,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 				}
 				optSpecs[j] = optSpec
 			}
-			opts, err := compileOptionsList(artifact, fieldPath+"/optionsParam", optSpecs, spec.Labels, paramDoc, fieldOpt, exprCache)
+			opts, err := compileOptionsList(artifact, fieldPath+"/optionsParam", optSpecs, spec.Labels, paramDoc, fieldOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -435,6 +452,9 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 		}
 
 		if len(f.Rules) > 0 {
+			if len(f.Rules) > lim.MaxRulesPerField {
+				return nil, newError(CodeUILimitExceeded, artifact, fieldPath+"/rules", fmt.Sprintf("field %q rule count %d exceeds max %d", f.ID, len(f.Rules), lim.MaxRulesPerField))
+			}
 			cf.rules = make([]compiledRule, len(f.Rules))
 			for j, r := range f.Rules {
 				rulePath := fmt.Sprintf("%s/rules/%d", fieldPath, j)
@@ -448,7 +468,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 				if sev != SeverityError && sev != SeverityWarning {
 					return nil, newError(CodeUIInvalid, artifact, rulePath+"/severity", fmt.Sprintf("unsupported validation rule severity %q", sev))
 				}
-				prog, err := compileCheckedExpr(artifact, rulePath+"/expr", r.Expr, paramDoc, fieldOpt, exprCache)
+				prog, err := compileCheckedExpr(artifact, rulePath+"/expr", r.Expr, paramDoc, fieldOpt, lim.ExprLimits, exprCache)
 				if err != nil {
 					return nil, err
 				}
@@ -520,7 +540,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 		}
 		var actionOpt map[string]bool
 		if a.VisibleWhen != "" {
-			prog, err := compileCheckedExpr(artifact, actPath+"/visibleWhen", a.VisibleWhen, paramDoc, nil, exprCache)
+			prog, err := compileCheckedExpr(artifact, actPath+"/visibleWhen", a.VisibleWhen, paramDoc, nil, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -528,7 +548,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 			actionOpt = optionalSet(prog)
 		}
 		if a.DisabledWhen != "" {
-			prog, err := compileCheckedExpr(artifact, actPath+"/disabledWhen", a.DisabledWhen, paramDoc, actionOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, actPath+"/disabledWhen", a.DisabledWhen, paramDoc, actionOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -570,6 +590,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 		paramProv:   paramProv,
 		fieldProv:   collectFieldProvenance(node.Provenance),
 		customFuncs: customFuncs,
+		limits:      lim,
 	}, nil
 }
 
@@ -627,7 +648,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 		for i, cs := range c.sections {
 			vis := true
 			if cs.visibleProg != nil {
-				b, err := evalBool(cs.visibleProg, env, c.customFuncs, c.artifact, fmt.Sprintf("/spec/sections/%d/visibleWhen", cs.origIdx))
+				b, err := evalBool(cs.visibleProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, fmt.Sprintf("/spec/sections/%d/visibleWhen", cs.origIdx))
 				if err != nil {
 					return Result{}, err
 				}
@@ -657,7 +678,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 		if cf.spec.Section != "" && !sectionVisible[cf.spec.Section] {
 			visible = false
 		} else if cf.visibleProg != nil {
-			b, err := evalBool(cf.visibleProg, env, c.customFuncs, c.artifact, fieldPath+"/visibleWhen")
+			b, err := evalBool(cf.visibleProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, fieldPath+"/visibleWhen")
 			if err != nil {
 				return Result{}, err
 			}
@@ -705,7 +726,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 
 		var val any
 		if cf.valueProg != nil {
-			v, err := evalExpr(cf.valueProg, env, c.customFuncs, c.artifact, fieldPath+"/valueExpr")
+			v, err := evalExpr(cf.valueProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, fieldPath+"/valueExpr")
 			if err != nil {
 				return Result{}, err
 			}
@@ -718,7 +739,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 			if found && inVal != nil {
 				val = deepCloneAny(inVal)
 			} else if cf.defaultProg != nil {
-				v, err := evalExpr(cf.defaultProg, env, c.customFuncs, c.artifact, fieldPath+"/defaultExpr")
+				v, err := evalExpr(cf.defaultProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, fieldPath+"/defaultExpr")
 				if err != nil {
 					return Result{}, err
 				}
@@ -734,7 +755,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 		}
 
 		if cf.disabledProg != nil {
-			b, err := evalBool(cf.disabledProg, env, c.customFuncs, c.artifact, fieldPath+"/disabledWhen")
+			b, err := evalBool(cf.disabledProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, fieldPath+"/disabledWhen")
 			if err != nil {
 				return Result{}, err
 			}
@@ -743,7 +764,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 		if cf.spec.Type == FieldDisplay {
 			rf.ReadOnly = true
 		} else if cf.readOnlyProg != nil {
-			b, err := evalBool(cf.readOnlyProg, env, c.customFuncs, c.artifact, fieldPath+"/readOnlyWhen")
+			b, err := evalBool(cf.readOnlyProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, fieldPath+"/readOnlyWhen")
 			if err != nil {
 				return Result{}, err
 			}
@@ -752,7 +773,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 
 		req := cf.spec.Required
 		if !req && cf.requiredProg != nil {
-			b, err := evalBool(cf.requiredProg, env, c.customFuncs, c.artifact, fieldPath+"/requiredWhen")
+			b, err := evalBool(cf.requiredProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, fieldPath+"/requiredWhen")
 			if err != nil {
 				return Result{}, err
 			}
@@ -766,7 +787,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 				disabled := false
 				if opt.disabledProg != nil {
 					optPath := fmt.Sprintf("%s/options/%d/disabledWhen", fieldPath, j)
-					b, err := evalBool(opt.disabledProg, env, c.customFuncs, c.artifact, optPath)
+					b, err := evalBool(opt.disabledProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, optPath)
 					if err != nil {
 						return Result{}, err
 					}
@@ -781,7 +802,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 			rf.Options = opts
 		}
 
-		fErrs, fWarns, err := validateResolvedField(cf, rf, fieldPath, env, c.customFuncs, c.artifact)
+		fErrs, fWarns, err := validateResolvedField(cf, rf, fieldPath, env, c.customFuncs, c.limits.ExprLimits, c.artifact)
 		if err != nil {
 			return Result{}, err
 		}
@@ -806,7 +827,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 			actPath := fmt.Sprintf("/spec/actions/%d", ca.origIdx)
 			vis := true
 			if ca.visibleProg != nil {
-				b, err := evalBool(ca.visibleProg, env, c.customFuncs, c.artifact, actPath+"/visibleWhen")
+				b, err := evalBool(ca.visibleProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, actPath+"/visibleWhen")
 				if err != nil {
 					return Result{}, err
 				}
@@ -814,7 +835,7 @@ func (c *CompiledUI) EvaluateMap(input map[string]any) (Result, error) {
 			}
 			disabled := false
 			if vis && ca.disabledProg != nil {
-				b, err := evalBool(ca.disabledProg, env, c.customFuncs, c.artifact, actPath+"/disabledWhen")
+				b, err := evalBool(ca.disabledProg, env, c.customFuncs, c.limits.ExprLimits, c.artifact, actPath+"/disabledWhen")
 				if err != nil {
 					return Result{}, err
 				}
@@ -859,6 +880,7 @@ func validateResolvedField(
 	fieldPath string,
 	env expr.Env,
 	custom map[string]expr.Func,
+	exprLimits expr.Limits,
 	artifact string,
 ) (errs []ValidationIssue, warns []ValidationIssue, _ error) {
 	labelOrID := rf.Label
@@ -1040,7 +1062,7 @@ func validateResolvedField(
 		ruleEnv.Item = val
 		ruleEnv.HasItem = true
 		for j, r := range cf.rules {
-			ok, err := evalBool(r.prog, ruleEnv, custom, artifact, fmt.Sprintf("%s/rules/%d/expr", fieldPath, j))
+			ok, err := evalBool(r.prog, ruleEnv, custom, exprLimits, artifact, fmt.Sprintf("%s/rules/%d/expr", fieldPath, j))
 			if err != nil {
 				return nil, nil, err
 			}
@@ -1094,10 +1116,15 @@ func compileCheckedExpr(
 	artifact, errPath, src string,
 	paramDoc any,
 	guardOpt map[string]bool,
+	exprLimits expr.Limits,
 	cache map[string]*expr.Program,
 ) (*expr.Program, error) {
-	prog, err := lookupOrParseExpr(src, cache)
+	prog, err := lookupOrParseExpr(src, exprLimits, cache)
 	if err != nil {
+		var ee *engine.Error
+		if errors.As(err, &ee) && ee.Code == expr.CodeExprLimitExceeded {
+			return nil, wrapError(ee.Code, artifact, errPath, ee.Message, err)
+		}
 		return nil, wrapError(CodeUIInvalid, artifact, errPath, fmt.Sprintf("invalid expression %q", src), err)
 	}
 	for _, ptr := range prog.RequiredParamPointers() {
@@ -1113,13 +1140,13 @@ func compileCheckedExpr(
 	return prog, nil
 }
 
-func lookupOrParseExpr(src string, cache map[string]*expr.Program) (*expr.Program, error) {
+func lookupOrParseExpr(src string, exprLimits expr.Limits, cache map[string]*expr.Program) (*expr.Program, error) {
 	if cache != nil {
 		if prog, ok := cache[src]; ok {
 			return prog, nil
 		}
 	}
-	prog, err := expr.Parse(src)
+	prog, err := expr.ParseWithLimits(src, exprLimits)
 	if err != nil {
 		return nil, err
 	}
@@ -1183,6 +1210,7 @@ func compileOptionsList(
 	labels map[string]string,
 	paramDoc any,
 	guardOpt map[string]bool,
+	exprLimits expr.Limits,
 	exprCache map[string]*expr.Program,
 ) ([]compiledOption, error) {
 	out := make([]compiledOption, len(specs))
@@ -1203,7 +1231,7 @@ func compileOptionsList(
 			label: lbl,
 		}
 		if o.DisabledWhen != "" {
-			prog, err := compileCheckedExpr(artifact, optPath+"/disabledWhen", o.DisabledWhen, paramDoc, guardOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, optPath+"/disabledWhen", o.DisabledWhen, paramDoc, guardOpt, exprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -1247,10 +1275,11 @@ func evalExpr(
 	prog *expr.Program,
 	env expr.Env,
 	custom map[string]expr.Func,
+	exprLimits expr.Limits,
 	artifact string,
 	errPath string,
 ) (any, error) {
-	val, err := prog.EvalWithFuncs(env, custom)
+	val, err := prog.EvalWithLimits(env, custom, exprLimits)
 	if err != nil {
 		var ee *engine.Error
 		if errors.As(err, &ee) {
@@ -1265,10 +1294,11 @@ func evalBool(
 	prog *expr.Program,
 	env expr.Env,
 	custom map[string]expr.Func,
+	exprLimits expr.Limits,
 	artifact string,
 	errPath string,
 ) (bool, error) {
-	val, err := evalExpr(prog, env, custom, artifact, errPath)
+	val, err := evalExpr(prog, env, custom, exprLimits, artifact, errPath)
 	if err != nil {
 		return false, err
 	}

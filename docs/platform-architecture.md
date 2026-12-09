@@ -80,4 +80,5 @@ Per [docs/status.md](status.md), platform capabilities are sequenced **after** C
 2. **Lifecycle & Migration (P5):** Add safe version upgrade/migration tooling for immutable snapshots.
 3. **Modular Platform Expansion (P7+):** Build capability packs and companion runtimes one at a time, driven by concrete product needs rather than upfront speculation.
 
-> **Note vs. [docs/handoff.md](handoff.md):** Section 17 of the original handoff marked these higher-level capabilities as deferred/superseded relative to the initial v0 Core prototype. Per explicit project-owner direction, they remain **out of `engine/` (Core)** while being explicitly part of **Orphyl's modular platform architecture** documented here.
+> **Note vs. [docs/handoff.md](handoff.md):** Section 17 of the original handoff marked these higher-level capabilities as deferred/superseded relative to the initial v0 Core prototype. Per explicit project-owner direction, they remain **out of `engine/` (Core)** while being explicitly part of **Orphyl's modular platform architecture** documented here.  
+> For how this open-source platform interfaces with a separate closed-source SaaS / Layer 3 Control Plane repository (via `engine.SnapshotReader`, `PinDefinitionReferences`, and Layer 2 execution `Limits`), see [open-core-architecture.md](open-core-architecture.md).

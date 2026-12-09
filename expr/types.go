@@ -9,11 +9,53 @@ import (
 
 // Stable error codes emitted by the expr package (via *engine.Error).
 const (
-	CodeExprSyntax       = "EXPR_SYNTAX"
-	CodeExprEval         = "EXPR_EVAL"
-	CodeExprTypeMismatch = "EXPR_TYPE_MISMATCH"
-	CodeExprUnknownFunc  = "EXPR_UNKNOWN_FUNC"
+	CodeExprSyntax        = "EXPR_SYNTAX"
+	CodeExprEval          = "EXPR_EVAL"
+	CodeExprTypeMismatch  = "EXPR_TYPE_MISMATCH"
+	CodeExprUnknownFunc   = "EXPR_UNKNOWN_FUNC"
+	CodeExprLimitExceeded = "EXPR_LIMIT_EXCEEDED"
 )
+
+// Limits bounds expression parsing and deterministic evaluation to protect multi-tenant hosts
+// from pathological or deeply nested user-authored expressions. Zero/negative fields use DefaultLimits().
+type Limits struct {
+	MaxSourceBytes int
+	MaxASTDepth    int
+	MaxASTNodes    int
+	MaxEvalSteps   int
+	MaxStringBytes int
+}
+
+// DefaultLimits returns conservative safety bounds sufficient for standard production expressions.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxSourceBytes: 64 * 1024,
+		MaxASTDepth:    64,
+		MaxASTNodes:    2048,
+		MaxEvalSteps:   10000,
+		MaxStringBytes: 1 << 20,
+	}
+}
+
+func resolveLimits(l Limits) Limits {
+	def := DefaultLimits()
+	if l.MaxSourceBytes <= 0 {
+		l.MaxSourceBytes = def.MaxSourceBytes
+	}
+	if l.MaxASTDepth <= 0 {
+		l.MaxASTDepth = def.MaxASTDepth
+	}
+	if l.MaxASTNodes <= 0 {
+		l.MaxASTNodes = def.MaxASTNodes
+	}
+	if l.MaxEvalSteps <= 0 {
+		l.MaxEvalSteps = def.MaxEvalSteps
+	}
+	if l.MaxStringBytes <= 0 {
+		l.MaxStringBytes = def.MaxStringBytes
+	}
+	return l
+}
 
 // Func is a customer-supplied deterministic function callable from expressions.
 type Func func(args []any) (any, error)
@@ -107,15 +149,22 @@ func sortedMapKeys(m map[string]bool) []string {
 
 // Eval evaluates the compiled expression against env using built-in functions only.
 func (p *Program) Eval(env Env) (any, error) {
-	return p.EvalWithFuncs(env, nil)
+	return p.EvalWithLimits(env, nil, DefaultLimits())
 }
 
 // EvalWithFuncs evaluates the compiled expression against env with optional custom functions.
 func (p *Program) EvalWithFuncs(env Env, custom map[string]Func) (any, error) {
+	return p.EvalWithLimits(env, custom, DefaultLimits())
+}
+
+// EvalWithLimits evaluates the compiled expression against env with optional custom functions
+// and enforced execution limits.
+func (p *Program) EvalWithLimits(env Env, custom map[string]Func, limits Limits) (any, error) {
 	if p == nil || p.root == nil {
 		return nil, newError(CodeExprEval, "", "cannot evaluate nil expression program")
 	}
-	return evalNode(p.root, env, custom)
+	st := &evalState{limits: resolveLimits(limits)}
+	return evalNode(p.root, env, custom, st)
 }
 
 // NewSpecValidator compiles expression into an engine.SpecValidator hook that evaluates

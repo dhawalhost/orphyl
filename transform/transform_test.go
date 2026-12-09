@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/expr"
 	"github.com/dhawalhost/orphyl/transform"
 )
 
@@ -542,4 +543,59 @@ func TestTransformValidationAndRuntimeErrors(t *testing.T) {
 			t.Fatalf("expected optional has_param step to be skipped cleanly")
 		}
 	})
+}
+
+func TestTransformLimits(t *testing.T) {
+	runner := transform.NewRunner()
+	if err := runner.SetLimits(transform.Limits{
+		MaxSteps:         2,
+		MaxArrayItems:    2,
+		MaxTemplateDepth: 2,
+		ExprLimits:       expr.Limits{MaxEvalSteps: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := engine.NewKindRegistry()
+	if err := transform.RegisterDefaultKinds(reg); err != nil {
+		t.Fatal(err)
+	}
+	store := engine.NewDefinitionStore(reg)
+
+	resolveOne := func(id, specJSON string) engine.ResolvedGraph {
+		def := engine.Definition{
+			APIVersion: engine.APIVersionV1,
+			Kind:       transform.DefaultKindID,
+			Metadata:   engine.Metadata{ID: id, Version: "1.0.0", KindVersion: "1.0.0"},
+			Spec:       json.RawMessage(specJSON),
+		}
+		if _, err := store.Put(def); err != nil {
+			t.Fatal(err)
+		}
+		res, err := engine.NewResolver(reg, store).Resolve(def.Ref(), engine.Scope{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	manySteps := resolveOne("many_steps", `{"steps":[{"id":"s1","op":"set","target":"/a","value":1},{"id":"s2","op":"set","target":"/b","value":2},{"id":"s3","op":"set","target":"/c","value":3}]}`)
+	if err := runner.Validate(manySteps); !engine.HasCode(err, transform.CodeTransformLimitExceeded) {
+		t.Fatalf("expected %s for MaxSteps, got %v", transform.CodeTransformLimitExceeded, err)
+	}
+
+	deepTmpl := resolveOne("deep_tmpl", `{"steps":[{"id":"s1","op":"project","target":"/out","template":{"a":{"b":{"c":1}}}}]}`)
+	if err := runner.Validate(deepTmpl); !engine.HasCode(err, transform.CodeTransformLimitExceeded) {
+		t.Fatalf("expected %s for MaxTemplateDepth, got %v", transform.CodeTransformLimitExceeded, err)
+	}
+
+	mapPipe := resolveOne("map_pipe", `{"steps":[{"id":"m1","op":"map-array","from":"/items","target":"/out","itemExpr":"item('')"}]}`)
+	if _, err := runner.Execute(mapPipe, json.RawMessage(`{"items":[1,2,3]}`)); !engine.HasCode(err, transform.CodeTransformLimitExceeded) {
+		t.Fatalf("expected %s for MaxArrayItems, got %v", transform.CodeTransformLimitExceeded, err)
+	}
+
+	exprPipe := resolveOne("expr_pipe", `{"steps":[{"id":"e1","op":"set","target":"/v","expr":"1 + 2 + 3"}]}`)
+	if _, err := runner.Execute(exprPipe, json.RawMessage(`{}`)); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for ExprLimits.MaxEvalSteps, got %v", expr.CodeExprLimitExceeded, err)
+	}
 }

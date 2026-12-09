@@ -52,7 +52,30 @@ func IsBuiltinFunc(name string) bool {
 	return builtinFuncs[name]
 }
 
-func evalNode(n node, env Env, custom map[string]Func) (any, error) {
+type evalState struct {
+	steps  int
+	limits Limits
+}
+
+func (s *evalState) step() error {
+	s.steps++
+	if s.steps > s.limits.MaxEvalSteps {
+		return newError(CodeExprLimitExceeded, "", fmt.Sprintf("expression evaluation exceeded max steps (%d)", s.limits.MaxEvalSteps))
+	}
+	return nil
+}
+
+func (s *evalState) checkStringBytes(n int) error {
+	if n > s.limits.MaxStringBytes {
+		return newError(CodeExprLimitExceeded, "", fmt.Sprintf("expression string size %d exceeds max %d bytes", n, s.limits.MaxStringBytes))
+	}
+	return nil
+}
+
+func evalNode(n node, env Env, custom map[string]Func, st *evalState) (any, error) {
+	if err := st.step(); err != nil {
+		return nil, err
+	}
 	switch cur := n.(type) {
 	case *literalNode:
 		return cur.val, nil
@@ -60,7 +83,7 @@ func evalNode(n node, env Env, custom map[string]Func) (any, error) {
 	case *arrayNode:
 		out := make([]any, len(cur.elems))
 		for i, el := range cur.elems {
-			v, err := evalNode(el, env, custom)
+			v, err := evalNode(el, env, custom, st)
 			if err != nil {
 				return nil, err
 			}
@@ -69,7 +92,7 @@ func evalNode(n node, env Env, custom map[string]Func) (any, error) {
 		return out, nil
 
 	case *unaryNode:
-		v, err := evalNode(cur.expr, env, custom)
+		v, err := evalNode(cur.expr, env, custom, st)
 		if err != nil {
 			return nil, err
 		}
@@ -87,7 +110,7 @@ func evalNode(n node, env Env, custom map[string]Func) (any, error) {
 		return ratToJSONNumber(new(big.Rat).Neg(r)), nil
 
 	case *ternaryNode:
-		cv, err := evalNode(cur.cond, env, custom)
+		cv, err := evalNode(cur.cond, env, custom, st)
 		if err != nil {
 			return nil, err
 		}
@@ -96,25 +119,25 @@ func evalNode(n node, env Env, custom map[string]Func) (any, error) {
 			return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("ternary condition requires boolean, got %T", cv))
 		}
 		if cb {
-			return evalNode(cur.thenExpr, env, custom)
+			return evalNode(cur.thenExpr, env, custom, st)
 		}
-		return evalNode(cur.elseExpr, env, custom)
+		return evalNode(cur.elseExpr, env, custom, st)
 
 	case *binaryNode:
-		return evalBinary(cur, env, custom)
+		return evalBinary(cur, env, custom, st)
 
 	case *callNode:
-		return evalCall(cur, env, custom)
+		return evalCall(cur, env, custom, st)
 
 	default:
 		return nil, newError(CodeExprEval, "", fmt.Sprintf("unsupported AST node %T", n))
 	}
 }
 
-func evalBinary(cur *binaryNode, env Env, custom map[string]Func) (any, error) {
+func evalBinary(cur *binaryNode, env Env, custom map[string]Func, st *evalState) (any, error) {
 	// Short-circuit boolean operators.
 	if cur.op == tokAnd || cur.op == tokOr {
-		lv, err := evalNode(cur.left, env, custom)
+		lv, err := evalNode(cur.left, env, custom, st)
 		if err != nil {
 			return nil, err
 		}
@@ -128,7 +151,7 @@ func evalBinary(cur *binaryNode, env Env, custom map[string]Func) (any, error) {
 		if cur.op == tokOr && lb {
 			return true, nil
 		}
-		rv, err := evalNode(cur.right, env, custom)
+		rv, err := evalNode(cur.right, env, custom, st)
 		if err != nil {
 			return nil, err
 		}
@@ -139,11 +162,11 @@ func evalBinary(cur *binaryNode, env Env, custom map[string]Func) (any, error) {
 		return rb, nil
 	}
 
-	lv, err := evalNode(cur.left, env, custom)
+	lv, err := evalNode(cur.left, env, custom, st)
 	if err != nil {
 		return nil, err
 	}
-	rv, err := evalNode(cur.right, env, custom)
+	rv, err := evalNode(cur.right, env, custom, st)
 	if err != nil {
 		return nil, err
 	}
@@ -158,6 +181,9 @@ func evalBinary(cur *binaryNode, env Env, custom map[string]Func) (any, error) {
 			rs, okR := rv.(string)
 			if !okR {
 				return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("cannot concatenate string with %T", rv))
+			}
+			if len(ls) > st.limits.MaxStringBytes || len(rs) > st.limits.MaxStringBytes-len(ls) {
+				return nil, st.checkStringBytes(st.limits.MaxStringBytes + 1)
 			}
 			return ls + rs, nil
 		}
@@ -224,14 +250,14 @@ func evalArithmetic(op tokenKind, lv, rv any) (any, error) {
 	}
 }
 
-func evalCall(cur *callNode, env Env, custom map[string]Func) (any, error) {
+func evalCall(cur *callNode, env Env, custom map[string]Func, st *evalState) (any, error) {
 	// Lazy-evaluated built-in functions:
 	switch cur.name {
 	case "if":
 		if len(cur.args) != 3 {
 			return nil, newError(CodeExprEval, "", fmt.Sprintf("if() expects 3 arguments, got %d", len(cur.args)))
 		}
-		cv, err := evalNode(cur.args[0], env, custom)
+		cv, err := evalNode(cur.args[0], env, custom, st)
 		if err != nil {
 			return nil, err
 		}
@@ -240,16 +266,16 @@ func evalCall(cur *callNode, env Env, custom map[string]Func) (any, error) {
 			return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("if() condition must be boolean, got %T", cv))
 		}
 		if cb {
-			return evalNode(cur.args[1], env, custom)
+			return evalNode(cur.args[1], env, custom, st)
 		}
-		return evalNode(cur.args[2], env, custom)
+		return evalNode(cur.args[2], env, custom, st)
 
 	case "coalesce":
 		if len(cur.args) == 0 {
 			return nil, newError(CodeExprEval, "", "coalesce() requires at least 1 argument")
 		}
 		for _, argNode := range cur.args {
-			v, err := evalNode(argNode, env, custom)
+			v, err := evalNode(argNode, env, custom, st)
 			if err != nil {
 				return nil, err
 			}
@@ -263,7 +289,7 @@ func evalCall(cur *callNode, env Env, custom map[string]Func) (any, error) {
 	// Eagerly evaluate arguments for remaining functions.
 	args := make([]any, len(cur.args))
 	for i, argNode := range cur.args {
-		v, err := evalNode(argNode, env, custom)
+		v, err := evalNode(argNode, env, custom, st)
 		if err != nil {
 			return nil, err
 		}
@@ -271,7 +297,7 @@ func evalCall(cur *callNode, env Env, custom map[string]Func) (any, error) {
 	}
 
 	if builtinFuncs[cur.name] {
-		return evalBuiltinEager(cur.name, args, env)
+		return evalBuiltinEager(cur.name, args, env, st)
 	}
 	if custom != nil {
 		if fn, ok := custom[cur.name]; ok && fn != nil {
@@ -281,7 +307,7 @@ func evalCall(cur *callNode, env Env, custom map[string]Func) (any, error) {
 	return nil, newError(CodeExprUnknownFunc, "", fmt.Sprintf("unknown function %q", cur.name))
 }
 
-func evalBuiltinEager(name string, args []any, env Env) (any, error) {
+func evalBuiltinEager(name string, args []any, env Env, st *evalState) (any, error) {
 	switch name {
 	case "input", "has_input":
 		ptr, err := requireOneStringArg(name, args)
@@ -410,6 +436,9 @@ func evalBuiltinEager(name string, args []any, env Env) (any, error) {
 			if err != nil {
 				return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("concat() arg %d: %v", i, err))
 			}
+			if len(s) > st.limits.MaxStringBytes-b.Len() {
+				return nil, st.checkStringBytes(b.Len() + len(s))
+			}
 			b.WriteString(s)
 		}
 		return b.String(), nil
@@ -453,6 +482,19 @@ func evalBuiltinEager(name string, args []any, env Env) (any, error) {
 			parts = arr
 		default:
 			return nil, newError(CodeExprTypeMismatch, "", fmt.Sprintf("join() requires string array first argument, got %T", args[0]))
+		}
+		totalLen := 0
+		for i, p := range parts {
+			if i > 0 {
+				if len(sep) > st.limits.MaxStringBytes-totalLen {
+					return nil, st.checkStringBytes(totalLen + len(sep))
+				}
+				totalLen += len(sep)
+			}
+			if len(p) > st.limits.MaxStringBytes-totalLen {
+				return nil, st.checkStringBytes(totalLen + len(p))
+			}
+			totalLen += len(p)
 		}
 		return strings.Join(parts, sep), nil
 
@@ -517,7 +559,22 @@ func evalBuiltinEager(name string, args []any, env Env) (any, error) {
 		if !ok1 || !ok2 || !ok3 {
 			return nil, newError(CodeExprTypeMismatch, "", "replace() requires three string arguments")
 		}
-		return strings.ReplaceAll(s, oldS, newS), nil
+		if oldS == "" {
+			if len(s)+(utf8.RuneCountInString(s)+1)*len(newS) > st.limits.MaxStringBytes {
+				return nil, st.checkStringBytes(st.limits.MaxStringBytes + 1)
+			}
+		} else if len(newS) > len(oldS) {
+			count := strings.Count(s, oldS)
+			delta := len(newS) - len(oldS)
+			if count > 0 && (len(s) > st.limits.MaxStringBytes || count > (st.limits.MaxStringBytes-len(s))/delta) {
+				return nil, st.checkStringBytes(st.limits.MaxStringBytes + 1)
+			}
+		}
+		res := strings.ReplaceAll(s, oldS, newS)
+		if err := st.checkStringBytes(len(res)); err != nil {
+			return nil, err
+		}
+		return res, nil
 
 	case "len":
 		if len(args) != 1 {

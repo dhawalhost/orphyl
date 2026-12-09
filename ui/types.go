@@ -66,7 +66,67 @@ const (
 	CodeUIInvalid       = "UI_INVALID"
 	CodeUIParamNotFound = "UI_PARAM_NOT_FOUND"
 	CodeUILabelNotFound = "UI_LABEL_NOT_FOUND"
+	CodeUILimitExceeded = "UI_LIMIT_EXCEEDED"
 )
+
+// Limits bounds Dynamic UI compilation and expression evaluation for multi-tenant safety.
+// Zero/negative fields fall back to DefaultLimits().
+type Limits struct {
+	MaxSections        int
+	MaxFields          int
+	MaxOptionsPerField int
+	MaxRulesPerField   int
+	MaxActions         int
+	ExprLimits         expr.Limits
+}
+
+// DefaultLimits returns conservative safety bounds sufficient for standard Dynamic UI specs.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxSections:        128,
+		MaxFields:          512,
+		MaxOptionsPerField: 1000,
+		MaxRulesPerField:   64,
+		MaxActions:         64,
+		ExprLimits:         expr.DefaultLimits(),
+	}
+}
+
+func resolveLimits(l Limits) Limits {
+	def := DefaultLimits()
+	if l.MaxSections <= 0 {
+		l.MaxSections = def.MaxSections
+	}
+	if l.MaxFields <= 0 {
+		l.MaxFields = def.MaxFields
+	}
+	if l.MaxOptionsPerField <= 0 {
+		l.MaxOptionsPerField = def.MaxOptionsPerField
+	}
+	if l.MaxRulesPerField <= 0 {
+		l.MaxRulesPerField = def.MaxRulesPerField
+	}
+	if l.MaxActions <= 0 {
+		l.MaxActions = def.MaxActions
+	}
+	defExpr := expr.DefaultLimits()
+	if l.ExprLimits.MaxSourceBytes <= 0 {
+		l.ExprLimits.MaxSourceBytes = defExpr.MaxSourceBytes
+	}
+	if l.ExprLimits.MaxASTDepth <= 0 {
+		l.ExprLimits.MaxASTDepth = defExpr.MaxASTDepth
+	}
+	if l.ExprLimits.MaxASTNodes <= 0 {
+		l.ExprLimits.MaxASTNodes = defExpr.MaxASTNodes
+	}
+	if l.ExprLimits.MaxEvalSteps <= 0 {
+		l.ExprLimits.MaxEvalSteps = defExpr.MaxEvalSteps
+	}
+	if l.ExprLimits.MaxStringBytes <= 0 {
+		l.ExprLimits.MaxStringBytes = defExpr.MaxStringBytes
+	}
+	return l
+}
 
 // KindOptions configures UIKind for packless or custom-pack Go integration.
 type KindOptions struct {
@@ -81,6 +141,7 @@ type KindOptions struct {
 type Engine struct {
 	mu        sync.RWMutex
 	exprFuncs map[string]expr.Func
+	limits    Limits
 }
 
 var defaultEngine = NewEngine()
@@ -89,7 +150,29 @@ var defaultEngine = NewEngine()
 func NewEngine() *Engine {
 	return &Engine{
 		exprFuncs: make(map[string]expr.Func),
+		limits:    DefaultLimits(),
 	}
+}
+
+// SetLimits updates execution limits on e (zero/negative fields resolve to DefaultLimits()).
+func (e *Engine) SetLimits(limits Limits) error {
+	if e == nil {
+		return newError(CodeUIInvalid, "", "/limits", "ui engine cannot be nil")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.limits = resolveLimits(limits)
+	return nil
+}
+
+func (e *Engine) currentLimits() Limits {
+	if e == nil {
+		return DefaultLimits()
+	}
+	e.mu.RLock()
+	l := e.limits
+	e.mu.RUnlock()
+	return resolveLimits(l)
 }
 
 // RegisterFunc registers a custom deterministic function callable inside UI expressions

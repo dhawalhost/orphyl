@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/expr"
 	"github.com/dhawalhost/orphyl/template"
 )
 
@@ -441,4 +442,59 @@ func TestTemplateValidationAndRuntimeErrors(t *testing.T) {
 			t.Fatalf("expected %s on missing dynamic slot(), got %v", template.CodeTemplateSlotNotFound, err)
 		}
 	})
+}
+
+func TestTemplateLimits(t *testing.T) {
+	rend := template.NewRenderer()
+	if err := rend.SetLimits(template.Limits{
+		MaxOutputBytes:    12,
+		MaxLoopIterations: 3,
+		MaxBlockDepth:     2,
+		ExprLimits:        expr.Limits{MaxEvalSteps: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	reg := engine.NewKindRegistry()
+	if err := template.RegisterDefaultKinds(reg); err != nil {
+		t.Fatal(err)
+	}
+	store := engine.NewDefinitionStore(reg)
+
+	resolveTmpl := func(id, specJSON string) engine.ResolvedGraph {
+		def := engine.Definition{
+			APIVersion: engine.APIVersionV1,
+			Kind:       template.DefaultKindID,
+			Metadata:   engine.Metadata{ID: id, Version: "1.0.0", KindVersion: "1.0.0"},
+			Spec:       json.RawMessage(specJSON),
+		}
+		if _, err := store.Put(def); err != nil {
+			t.Fatal(err)
+		}
+		res, err := engine.NewResolver(reg, store).Resolve(def.Ref(), engine.Scope{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	deepGraph := resolveTmpl("deep_blocks", `{"body":"{{#if true}}{{#if true}}{{#if true}}ok{{/if}}{{/if}}{{/if}}"}`)
+	if err := rend.Validate(deepGraph); !engine.HasCode(err, template.CodeTemplateLimitExceeded) {
+		t.Fatalf("expected %s for MaxBlockDepth, got %v", template.CodeTemplateLimitExceeded, err)
+	}
+
+	loopGraph := resolveTmpl("loop_cap", `{"body":"{{#each input('/a')}}{{#each item('/b')}}x{{/each}}{{/each}}"}`)
+	if _, err := rend.Render(loopGraph, json.RawMessage(`{"a":[{"b":[1,2]},{"b":[3,4]}]}`)); !engine.HasCode(err, template.CodeTemplateLimitExceeded) {
+		t.Fatalf("expected %s for MaxLoopIterations, got %v", template.CodeTemplateLimitExceeded, err)
+	}
+
+	outGraph := resolveTmpl("out_cap", `{"parts":{"p1":"1234567","p2":"8901234"}}`)
+	if _, err := rend.Render(outGraph, json.RawMessage(`{}`)); !engine.HasCode(err, template.CodeTemplateLimitExceeded) {
+		t.Fatalf("expected %s for MaxOutputBytes across parts, got %v", template.CodeTemplateLimitExceeded, err)
+	}
+
+	exprGraph := resolveTmpl("expr_cap", `{"body":"{{ 1 + 2 + 3 }}"}`)
+	if _, err := rend.Render(exprGraph, json.RawMessage(`{}`)); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for ExprLimits.MaxEvalSteps, got %v", expr.CodeExprLimitExceeded, err)
+	}
 }

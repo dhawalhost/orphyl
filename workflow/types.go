@@ -50,7 +50,52 @@ const (
 	CodeWorkflowParamNotFound     = "WORKFLOW_PARAM_NOT_FOUND"
 	CodeWorkflowUnknownAction     = "WORKFLOW_UNKNOWN_ACTION"
 	CodeWorkflowActionFailed      = "WORKFLOW_ACTION_FAILED"
+	CodeWorkflowLimitExceeded     = "WORKFLOW_LIMIT_EXCEEDED"
 )
+
+// Limits bounds workflow compilation and expression evaluation for multi-tenant safety.
+// Zero/negative fields fall back to DefaultLimits().
+type Limits struct {
+	MaxSteps         int
+	MaxTemplateDepth int
+	ExprLimits       expr.Limits
+}
+
+// DefaultLimits returns conservative safety bounds sufficient for standard workflow DAGs.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxSteps:         256,
+		MaxTemplateDepth: 32,
+		ExprLimits:       expr.DefaultLimits(),
+	}
+}
+
+func resolveLimits(l Limits) Limits {
+	def := DefaultLimits()
+	if l.MaxSteps <= 0 {
+		l.MaxSteps = def.MaxSteps
+	}
+	if l.MaxTemplateDepth <= 0 {
+		l.MaxTemplateDepth = def.MaxTemplateDepth
+	}
+	defExpr := expr.DefaultLimits()
+	if l.ExprLimits.MaxSourceBytes <= 0 {
+		l.ExprLimits.MaxSourceBytes = defExpr.MaxSourceBytes
+	}
+	if l.ExprLimits.MaxASTDepth <= 0 {
+		l.ExprLimits.MaxASTDepth = defExpr.MaxASTDepth
+	}
+	if l.ExprLimits.MaxASTNodes <= 0 {
+		l.ExprLimits.MaxASTNodes = defExpr.MaxASTNodes
+	}
+	if l.ExprLimits.MaxEvalSteps <= 0 {
+		l.ExprLimits.MaxEvalSteps = defExpr.MaxEvalSteps
+	}
+	if l.ExprLimits.MaxStringBytes <= 0 {
+		l.ExprLimits.MaxStringBytes = defExpr.MaxStringBytes
+	}
+	return l
+}
 
 // ActionFunc is a host-registered handler invoked by "action" steps during live workflow execution.
 // Outputs referenced by downstream `out('/<step>/output/...')` expressions should return
@@ -103,6 +148,13 @@ func WithTemplateRenderer(rend *template.Renderer) Option {
 	}
 }
 
+// WithLimits sets execution guardrails enforced during workflow compilation and evaluation.
+func WithLimits(limits Limits) Option {
+	return func(e *Engine) {
+		e.limits = resolveLimits(limits)
+	}
+}
+
 // Engine holds optional host-registered expression functions, action handlers, and
 // sub-engine instances for validating, compiling, and running workflows.
 type Engine struct {
@@ -112,6 +164,7 @@ type Engine struct {
 	decisionEval *decision.Evaluator
 	transformRun *transform.Runner
 	templateRend *template.Renderer
+	limits       Limits
 }
 
 var defaultEngine = NewEngine()
@@ -121,6 +174,7 @@ func NewEngine(opts ...Option) *Engine {
 	e := &Engine{
 		exprFuncs: make(map[string]expr.Func),
 		actions:   make(map[string]ActionFunc),
+		limits:    DefaultLimits(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -188,6 +242,27 @@ func (e *Engine) RegisterAction(name string, fn ActionFunc) error {
 	}
 	e.actions[name] = fn
 	return nil
+}
+
+// SetLimits updates execution limits on e (zero/negative fields resolve to DefaultLimits()).
+func (e *Engine) SetLimits(limits Limits) error {
+	if e == nil {
+		return newError(CodeWorkflowInvalid, "", "/limits", "workflow engine cannot be nil")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.limits = resolveLimits(limits)
+	return nil
+}
+
+func (e *Engine) currentLimits() Limits {
+	if e == nil {
+		return DefaultLimits()
+	}
+	e.mu.RLock()
+	l := e.limits
+	e.mu.RUnlock()
+	return resolveLimits(l)
 }
 
 func (e *Engine) clonedFuncs() map[string]expr.Func {

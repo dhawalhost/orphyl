@@ -68,6 +68,7 @@ type CompiledWorkflow struct {
 	paramProv     map[string]engine.Provenance
 	customFuncs   map[string]expr.Func
 	customActions map[string]ActionFunc
+	limits        Limits
 }
 
 // Compile compiles and validates the root workflow_spec Definition of graph.
@@ -123,6 +124,10 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	}
 	if len(spec.Steps) == 0 {
 		return nil, newError(CodeWorkflowInvalid, artifact, "/spec/steps", "workflow must declare at least one step")
+	}
+	lim := e.currentLimits()
+	if len(spec.Steps) > lim.MaxSteps {
+		return nil, newError(CodeWorkflowLimitExceeded, artifact, "/spec/steps", fmt.Sprintf("workflow step count %d exceeds max %d", len(spec.Steps), lim.MaxSteps))
 	}
 
 	var paramDoc any
@@ -190,7 +195,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 		}
 
 		if s.When != "" {
-			prog, err := compileCheckedExpr(artifact, stepPath+"/when", s.When, paramDoc, nil, exprCache)
+			prog, err := compileCheckedExpr(artifact, stepPath+"/when", s.When, paramDoc, nil, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -231,14 +236,14 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 		}
 
 		if s.InputExpr != "" {
-			prog, err := compileCheckedExpr(artifact, stepPath+"/inputExpr", s.InputExpr, paramDoc, cs.whenOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, stepPath+"/inputExpr", s.InputExpr, paramDoc, cs.whenOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return nil, err
 			}
 			cs.inputExprProg = prog
 		}
 		if s.InputMap != nil {
-			tmpl, err := compileTmpl(artifact, stepPath+"/inputMap", s.InputMap, paramDoc, paramProv, cs.whenOpt, exprCache)
+			tmpl, err := compileTmpl(artifact, stepPath+"/inputMap", s.InputMap, paramDoc, paramProv, cs.whenOpt, lim, 1, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -246,7 +251,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 			cs.inputMapTmpl = tmpl
 		}
 		if s.Type == StepSet {
-			tmpl, err := compileTmpl(artifact, stepPath+"/set", s.Set, paramDoc, paramProv, cs.whenOpt, exprCache)
+			tmpl, err := compileTmpl(artifact, stepPath+"/set", s.Set, paramDoc, paramProv, cs.whenOpt, lim, 1, exprCache)
 			if err != nil {
 				return nil, err
 			}
@@ -269,7 +274,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	var hasOutput bool
 	var outputTmpl compiledTmpl
 	if spec.Output != nil {
-		tmpl, err := compileTmpl(artifact, "/spec/output", spec.Output, paramDoc, paramProv, nil, exprCache)
+		tmpl, err := compileTmpl(artifact, "/spec/output", spec.Output, paramDoc, paramProv, nil, lim, 1, exprCache)
 		if err != nil {
 			return nil, err
 		}
@@ -289,6 +294,7 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 		paramProv:     paramProv,
 		customFuncs:   customFuncs,
 		customActions: customActions,
+		limits:        lim,
 	}, nil
 }
 
@@ -346,10 +352,15 @@ func compileCheckedExpr(
 	src string,
 	paramDoc any,
 	whenOpt map[string]bool,
+	exprLimits expr.Limits,
 	cache map[string]*expr.Program,
 ) (*expr.Program, error) {
-	prog, err := lookupOrParseExpr(src, cache)
+	prog, err := lookupOrParseExpr(src, exprLimits, cache)
 	if err != nil {
+		var ee *engine.Error
+		if errors.As(err, &ee) && ee.Code == expr.CodeExprLimitExceeded {
+			return nil, wrapError(ee.Code, artifact, errPath, ee.Message, err)
+		}
 		return nil, wrapError(CodeWorkflowInvalid, artifact, errPath, fmt.Sprintf("invalid expression %q", src), err)
 	}
 	for _, ptr := range prog.RequiredParamPointers() {
@@ -365,13 +376,13 @@ func compileCheckedExpr(
 	return prog, nil
 }
 
-func lookupOrParseExpr(src string, cache map[string]*expr.Program) (*expr.Program, error) {
+func lookupOrParseExpr(src string, exprLimits expr.Limits, cache map[string]*expr.Program) (*expr.Program, error) {
 	if cache != nil {
 		if prog, ok := cache[src]; ok {
 			return prog, nil
 		}
 	}
-	prog, err := expr.Parse(src)
+	prog, err := expr.ParseWithLimits(src, exprLimits)
 	if err != nil {
 		return nil, err
 	}
@@ -398,8 +409,13 @@ func compileTmpl(
 	paramDoc any,
 	paramProv map[string]engine.Provenance,
 	whenOpt map[string]bool,
+	lim Limits,
+	depth int,
 	exprCache map[string]*expr.Program,
 ) (compiledTmpl, error) {
+	if depth > lim.MaxTemplateDepth {
+		return compiledTmpl{}, newError(CodeWorkflowLimitExceeded, artifact, pathPrefix, fmt.Sprintf("workflow template nesting depth %d exceeds max %d", depth, lim.MaxTemplateDepth))
+	}
 	switch tv := val.(type) {
 	case map[string]any:
 		if exprRaw, hasExpr := tv["$expr"]; hasExpr {
@@ -410,7 +426,7 @@ func compileTmpl(
 			if !ok || strings.TrimSpace(src) == "" {
 				return compiledTmpl{}, newError(CodeWorkflowInvalid, artifact, pathPrefix+"/$expr", "$expr value must be a non-empty string")
 			}
-			prog, err := compileCheckedExpr(artifact, pathPrefix+"/$expr", src, paramDoc, whenOpt, exprCache)
+			prog, err := compileCheckedExpr(artifact, pathPrefix+"/$expr", src, paramDoc, whenOpt, lim.ExprLimits, exprCache)
 			if err != nil {
 				return compiledTmpl{}, err
 			}
@@ -450,7 +466,7 @@ func compileTmpl(
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			child, err := compileTmpl(artifact, engine.JoinPointer(pathPrefix, k), tv[k], paramDoc, paramProv, whenOpt, exprCache)
+			child, err := compileTmpl(artifact, engine.JoinPointer(pathPrefix, k), tv[k], paramDoc, paramProv, whenOpt, lim, depth+1, exprCache)
 			if err != nil {
 				return compiledTmpl{}, err
 			}
@@ -466,7 +482,7 @@ func compileTmpl(
 	case []any:
 		elems := make([]compiledTmpl, len(tv))
 		for i, el := range tv {
-			child, err := compileTmpl(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), el, paramDoc, paramProv, whenOpt, exprCache)
+			child, err := compileTmpl(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), el, paramDoc, paramProv, whenOpt, lim, depth+1, exprCache)
 			if err != nil {
 				return compiledTmpl{}, err
 			}
@@ -673,7 +689,7 @@ func (cw *CompiledWorkflow) RunMapWithOptions(ctx context.Context, input map[str
 		}
 
 		if cs.whenProg != nil {
-			condVal, err := evalExpr(cs.whenProg, env, cw.customFuncs, cw.artifact, stepPath+"/when")
+			condVal, err := evalExpr(cs.whenProg, env, cw.customFuncs, cw.limits.ExprLimits, cw.artifact, stepPath+"/when")
 			if err != nil {
 				return Result{}, err
 			}
@@ -702,7 +718,7 @@ func (cw *CompiledWorkflow) RunMapWithOptions(ctx context.Context, input map[str
 		}
 
 		if s.Type == StepSet {
-			val, evalProv, err := evalTmpl(cs.setTmpl, env, cw.customFuncs, cw.artifact)
+			val, evalProv, err := evalTmpl(cs.setTmpl, env, cw.customFuncs, cw.limits.ExprLimits, cw.artifact)
 			if err != nil {
 				return Result{}, err
 			}
@@ -724,7 +740,7 @@ func (cw *CompiledWorkflow) RunMapWithOptions(ctx context.Context, input map[str
 			continue
 		}
 
-		stepInput, inputProv, err := buildStepInput(cs, stepPath, input, env, cw.customFuncs, cw.artifact)
+		stepInput, inputProv, err := buildStepInput(cs, stepPath, input, env, cw.customFuncs, cw.limits.ExprLimits, cw.artifact)
 		if err != nil {
 			return Result{}, err
 		}
@@ -874,7 +890,7 @@ func (cw *CompiledWorkflow) RunMapWithOptions(ctx context.Context, input map[str
 				workflowProv = mergeProvenance(workflowProv, provs)
 			},
 		}
-		evaluated, evalProv, err := evalTmpl(cw.outputTmpl, outEnv, cw.customFuncs, cw.artifact)
+		evaluated, evalProv, err := evalTmpl(cw.outputTmpl, outEnv, cw.customFuncs, cw.limits.ExprLimits, cw.artifact)
 		if err != nil {
 			return Result{}, err
 		}
@@ -910,10 +926,11 @@ func buildStepInput(
 	workflowInput map[string]any,
 	env expr.Env,
 	custom map[string]expr.Func,
+	exprLimits expr.Limits,
 	artifact string,
 ) (map[string]any, map[string]engine.Provenance, error) {
 	if cs.inputExprProg != nil {
-		val, err := evalExpr(cs.inputExprProg, env, custom, artifact, stepPath+"/inputExpr")
+		val, err := evalExpr(cs.inputExprProg, env, custom, exprLimits, artifact, stepPath+"/inputExpr")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -924,7 +941,7 @@ func buildStepInput(
 		return deepCloneMap(m), nil, nil
 	}
 	if cs.hasInputMap {
-		val, prov, err := evalTmpl(cs.inputMapTmpl, env, custom, artifact)
+		val, prov, err := evalTmpl(cs.inputMapTmpl, env, custom, exprLimits, artifact)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -941,10 +958,11 @@ func evalExpr(
 	prog *expr.Program,
 	env expr.Env,
 	custom map[string]expr.Func,
+	exprLimits expr.Limits,
 	artifact string,
 	errPath string,
 ) (any, error) {
-	val, err := prog.EvalWithFuncs(env, custom)
+	val, err := prog.EvalWithLimits(env, custom, exprLimits)
 	if err != nil {
 		var ee *engine.Error
 		if errors.As(err, &ee) {
@@ -959,6 +977,7 @@ func evalTmpl(
 	tmpl compiledTmpl,
 	env expr.Env,
 	custom map[string]expr.Func,
+	exprLimits expr.Limits,
 	artifact string,
 ) (any, map[string]engine.Provenance, error) {
 	switch tmpl.kind {
@@ -969,7 +988,7 @@ func evalTmpl(
 		return deepCloneAny(tmpl.staticVal), tmpl.paramProv, nil
 
 	case tmplExpr:
-		val, err := evalExpr(tmpl.prog, env, custom, artifact, tmpl.path)
+		val, err := evalExpr(tmpl.prog, env, custom, exprLimits, artifact, tmpl.path)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -979,7 +998,7 @@ func evalTmpl(
 		out := make(map[string]any, len(tmpl.fields))
 		var provOut map[string]engine.Provenance
 		for _, k := range tmpl.fieldKeys {
-			v, childProv, err := evalTmpl(tmpl.fields[k], env, custom, artifact)
+			v, childProv, err := evalTmpl(tmpl.fields[k], env, custom, exprLimits, artifact)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -992,7 +1011,7 @@ func evalTmpl(
 		out := make([]any, len(tmpl.elems))
 		var provOut map[string]engine.Provenance
 		for i, el := range tmpl.elems {
-			v, childProv, err := evalTmpl(el, env, custom, artifact)
+			v, childProv, err := evalTmpl(el, env, custom, exprLimits, artifact)
 			if err != nil {
 				return nil, nil, err
 			}

@@ -82,6 +82,7 @@ type CompiledTable struct {
 	paramDoc      any
 	paramProv     map[string]engine.Provenance
 	customFuncs   map[string]expr.Func
+	limits        Limits
 }
 
 // Compile validates and pre-compiles the root decision_table in graph using built-in
@@ -114,6 +115,7 @@ func (e *Evaluator) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Refer
 	}
 
 	artifact := nodeRef.String()
+	lim := e.currentLimits()
 	ct := &CompiledTable{
 		artifact:    artifact,
 		ref:         nodeRef,
@@ -122,14 +124,15 @@ func (e *Evaluator) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Refer
 		paramDoc:    paramDoc,
 		paramProv:   paramProv,
 		customFuncs: e.clonedFuncs(),
+		limits:      lim,
 	}
 
 	for i, r := range spec.Rules {
-		cWhen, err := e.compileCondNode(artifact, fmt.Sprintf("/spec/rules/%d/when", i), r.When, paramDoc, paramProv)
+		cWhen, err := e.compileCondNode(artifact, fmt.Sprintf("/spec/rules/%d/when", i), r.When, paramDoc, paramProv, lim)
 		if err != nil {
 			return nil, err
 		}
-		cOut, err := compileOutputValue(artifact, fmt.Sprintf("/spec/rules/%d/output", i), map[string]any(r.Output))
+		cOut, err := compileOutputValue(artifact, fmt.Sprintf("/spec/rules/%d/output", i), map[string]any(r.Output), lim)
 		if err != nil {
 			return nil, err
 		}
@@ -142,7 +145,7 @@ func (e *Evaluator) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Refer
 	}
 
 	if spec.DefaultOutput != nil {
-		cDef, err := compileOutputValue(artifact, "/spec/defaultOutput", map[string]any(spec.DefaultOutput))
+		cDef, err := compileOutputValue(artifact, "/spec/defaultOutput", map[string]any(spec.DefaultOutput), lim)
 		if err != nil {
 			return nil, err
 		}
@@ -153,11 +156,11 @@ func (e *Evaluator) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Refer
 	return ct, nil
 }
 
-func (e *Evaluator) compileCondNode(artifact, pathPrefix string, node ConditionNode, paramDoc any, paramProv map[string]engine.Provenance) (compiledCondNode, error) {
+func (e *Evaluator) compileCondNode(artifact, pathPrefix string, node ConditionNode, paramDoc any, paramProv map[string]engine.Provenance, lim Limits) (compiledCondNode, error) {
 	if node.All != nil {
 		children := make([]compiledCondNode, len(node.All))
 		for i, ch := range node.All {
-			cc, err := e.compileCondNode(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), ch, paramDoc, paramProv)
+			cc, err := e.compileCondNode(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), ch, paramDoc, paramProv, lim)
 			if err != nil {
 				return compiledCondNode{}, err
 			}
@@ -169,7 +172,7 @@ func (e *Evaluator) compileCondNode(artifact, pathPrefix string, node ConditionN
 	if node.Any != nil {
 		children := make([]compiledCondNode, len(node.Any))
 		for i, ch := range node.Any {
-			cc, err := e.compileCondNode(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), ch, paramDoc, paramProv)
+			cc, err := e.compileCondNode(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), ch, paramDoc, paramProv, lim)
 			if err != nil {
 				return compiledCondNode{}, err
 			}
@@ -179,7 +182,7 @@ func (e *Evaluator) compileCondNode(artifact, pathPrefix string, node ConditionN
 	}
 
 	if node.Not != nil {
-		child, err := e.compileCondNode(artifact, pathPrefix+"/not", *node.Not, paramDoc, paramProv)
+		child, err := e.compileCondNode(artifact, pathPrefix+"/not", *node.Not, paramDoc, paramProv, lim)
 		if err != nil {
 			return compiledCondNode{}, err
 		}
@@ -187,7 +190,7 @@ func (e *Evaluator) compileCondNode(artifact, pathPrefix string, node ConditionN
 	}
 
 	if node.Expr != "" {
-		prog, err := expr.Parse(node.Expr)
+		prog, err := expr.ParseWithLimits(node.Expr, lim.ExprLimits)
 		if err != nil {
 			return compiledCondNode{}, err
 		}
@@ -275,7 +278,7 @@ func (e *Evaluator) compileCondNode(artifact, pathPrefix string, node ConditionN
 	return cn, nil
 }
 
-func compileOutputValue(artifact, pathPrefix string, val any) (compiledOutputValue, error) {
+func compileOutputValue(artifact, pathPrefix string, val any, lim Limits) (compiledOutputValue, error) {
 	switch tv := val.(type) {
 	case map[string]any:
 		if exprRaw, hasExpr := tv["$expr"]; hasExpr {
@@ -283,7 +286,7 @@ func compileOutputValue(artifact, pathPrefix string, val any) (compiledOutputVal
 			if !ok {
 				return compiledOutputValue{}, newError(CodeDecisionInvalid, artifact, pathPrefix+"/$expr", "$expr value must be a string")
 			}
-			prog, err := expr.Parse(src)
+			prog, err := expr.ParseWithLimits(src, lim.ExprLimits)
 			if err != nil {
 				return compiledOutputValue{}, err
 			}
@@ -295,7 +298,7 @@ func compileOutputValue(artifact, pathPrefix string, val any) (compiledOutputVal
 		}
 		fields := make(map[string]compiledOutputValue, len(tv))
 		for k, sub := range tv {
-			co, err := compileOutputValue(artifact, engine.JoinPointer(pathPrefix, k), sub)
+			co, err := compileOutputValue(artifact, engine.JoinPointer(pathPrefix, k), sub, lim)
 			if err != nil {
 				return compiledOutputValue{}, err
 			}
@@ -306,7 +309,7 @@ func compileOutputValue(artifact, pathPrefix string, val any) (compiledOutputVal
 	case []any:
 		elems := make([]compiledOutputValue, len(tv))
 		for i, item := range tv {
-			co, err := compileOutputValue(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), item)
+			co, err := compileOutputValue(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), item, lim)
 			if err != nil {
 				return compiledOutputValue{}, err
 			}
@@ -523,7 +526,7 @@ func (ct *CompiledTable) evalCompiledCond(
 				ct.recordParamByPtr(ptr, paramProvOut)
 			},
 		}
-		val, err := node.exprProg.EvalWithFuncs(env, ct.customFuncs)
+		val, err := node.exprProg.EvalWithLimits(env, ct.customFuncs, ct.limits.ExprLimits)
 		if err != nil {
 			var engErr *engine.Error
 			if errors.As(err, &engErr) {
@@ -691,7 +694,7 @@ func (ct *CompiledTable) evalCompiledOutputValue(
 				ct.recordParamByPtr(ptr, paramProvOut)
 			},
 		}
-		val, err := out.prog.EvalWithFuncs(env, ct.customFuncs)
+		val, err := out.prog.EvalWithLimits(env, ct.customFuncs, ct.limits.ExprLimits)
 		if err != nil {
 			var engErr *engine.Error
 			if errors.As(err, &engErr) {

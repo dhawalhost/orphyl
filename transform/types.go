@@ -45,7 +45,57 @@ const (
 	CodeTransformParamNotFound = "TRANSFORM_PARAM_NOT_FOUND"
 	CodeTransformMissingInput  = "TRANSFORM_MISSING_INPUT"
 	CodeTransformTypeMismatch  = "TRANSFORM_TYPE_MISMATCH"
+	CodeTransformLimitExceeded = "TRANSFORM_LIMIT_EXCEEDED"
 )
+
+// Limits bounds pipeline compilation and execution for multi-tenant safety.
+// Zero/negative fields fall back to DefaultLimits().
+type Limits struct {
+	MaxSteps         int
+	MaxArrayItems    int
+	MaxTemplateDepth int
+	ExprLimits       expr.Limits
+}
+
+// DefaultLimits returns conservative safety bounds sufficient for standard transform pipelines.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxSteps:         256,
+		MaxArrayItems:    10000,
+		MaxTemplateDepth: 32,
+		ExprLimits:       expr.DefaultLimits(),
+	}
+}
+
+func resolveLimits(l Limits) Limits {
+	def := DefaultLimits()
+	if l.MaxSteps <= 0 {
+		l.MaxSteps = def.MaxSteps
+	}
+	if l.MaxArrayItems <= 0 {
+		l.MaxArrayItems = def.MaxArrayItems
+	}
+	if l.MaxTemplateDepth <= 0 {
+		l.MaxTemplateDepth = def.MaxTemplateDepth
+	}
+	defExpr := expr.DefaultLimits()
+	if l.ExprLimits.MaxSourceBytes <= 0 {
+		l.ExprLimits.MaxSourceBytes = defExpr.MaxSourceBytes
+	}
+	if l.ExprLimits.MaxASTDepth <= 0 {
+		l.ExprLimits.MaxASTDepth = defExpr.MaxASTDepth
+	}
+	if l.ExprLimits.MaxASTNodes <= 0 {
+		l.ExprLimits.MaxASTNodes = defExpr.MaxASTNodes
+	}
+	if l.ExprLimits.MaxEvalSteps <= 0 {
+		l.ExprLimits.MaxEvalSteps = defExpr.MaxEvalSteps
+	}
+	if l.ExprLimits.MaxStringBytes <= 0 {
+		l.ExprLimits.MaxStringBytes = defExpr.MaxStringBytes
+	}
+	return l
+}
 
 // KindOptions configures PipelineKind for packless or custom-pack Go integration.
 type KindOptions struct {
@@ -60,6 +110,7 @@ type KindOptions struct {
 type Runner struct {
 	mu        sync.RWMutex
 	exprFuncs map[string]expr.Func
+	limits    Limits
 }
 
 var defaultRunner = NewRunner()
@@ -68,7 +119,29 @@ var defaultRunner = NewRunner()
 func NewRunner() *Runner {
 	return &Runner{
 		exprFuncs: make(map[string]expr.Func),
+		limits:    DefaultLimits(),
 	}
+}
+
+// SetLimits updates execution limits on r (zero/negative fields resolve to DefaultLimits()).
+func (r *Runner) SetLimits(limits Limits) error {
+	if r == nil {
+		return newError(CodeTransformInvalid, "", "/limits", "runner cannot be nil")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.limits = resolveLimits(limits)
+	return nil
+}
+
+func (r *Runner) currentLimits() Limits {
+	if r == nil {
+		return DefaultLimits()
+	}
+	r.mu.RLock()
+	l := r.limits
+	r.mu.RUnlock()
+	return resolveLimits(l)
 }
 
 // RegisterFunc registers a custom deterministic function callable inside step expressions.

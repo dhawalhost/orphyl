@@ -164,6 +164,7 @@ go test -v ./...
 
 - [Core Engine Architecture](docs/core-architecture.md) — standalone Core (`engine/`, `pack/`, `cmd/orphyl/`) boundaries, package map, resolution pipeline, determinism guarantees, and deltas vs. the original handoff.
 - [Platform & Capabilities Architecture](docs/platform-architecture.md) — planned modular platform layers built *on top of* Core (Dynamic UI, Rules/Decisions, Expressions, Templates, Transforms, Workflows, Registry/Control Plane).
+- [Open-Core Architecture & SaaS Boundary](docs/open-core-architecture.md) — two-repo separation between open-source `orphyl` and a closed-source Layer 3 SaaS Control Plane, extension seams, and multi-tenant execution guardrails.
 - [Provisional v0 Specification](docs/spec-v0.md) — envelope schemas, typed references, overlay rules, effective provenance, and complete error code reference.
 - [Pack Authoring Guide](docs/pack-authoring.md) — pack layout, authoring Kinds/Definitions/Overlays, and troubleshooting.
 - [Embedding & CLI Reference](docs/embedding-and-cli.md) — Go library integration guide and `orphyl` CLI commands.

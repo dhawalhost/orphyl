@@ -53,7 +53,52 @@ const (
 	CodeDecisionParamNotFound        = "DECISION_PARAM_NOT_FOUND"
 	CodeDecisionTypeMismatch         = "DECISION_TYPE_MISMATCH"
 	CodeDecisionAmbiguousMatch       = "DECISION_AMBIGUOUS_MATCH"
+	CodeDecisionLimitExceeded        = "DECISION_LIMIT_EXCEEDED"
 )
+
+// Limits bounds decision table compilation and evaluation for multi-tenant safety.
+// Zero/negative fields fall back to DefaultLimits().
+type Limits struct {
+	MaxRules          int
+	MaxConditionDepth int
+	ExprLimits        expr.Limits
+}
+
+// DefaultLimits returns conservative safety bounds sufficient for standard decision tables.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxRules:          1000,
+		MaxConditionDepth: 32,
+		ExprLimits:        expr.DefaultLimits(),
+	}
+}
+
+func resolveLimits(l Limits) Limits {
+	def := DefaultLimits()
+	if l.MaxRules <= 0 {
+		l.MaxRules = def.MaxRules
+	}
+	if l.MaxConditionDepth <= 0 {
+		l.MaxConditionDepth = def.MaxConditionDepth
+	}
+	defExpr := expr.DefaultLimits()
+	if l.ExprLimits.MaxSourceBytes <= 0 {
+		l.ExprLimits.MaxSourceBytes = defExpr.MaxSourceBytes
+	}
+	if l.ExprLimits.MaxASTDepth <= 0 {
+		l.ExprLimits.MaxASTDepth = defExpr.MaxASTDepth
+	}
+	if l.ExprLimits.MaxASTNodes <= 0 {
+		l.ExprLimits.MaxASTNodes = defExpr.MaxASTNodes
+	}
+	if l.ExprLimits.MaxEvalSteps <= 0 {
+		l.ExprLimits.MaxEvalSteps = defExpr.MaxEvalSteps
+	}
+	if l.ExprLimits.MaxStringBytes <= 0 {
+		l.ExprLimits.MaxStringBytes = defExpr.MaxStringBytes
+	}
+	return l
+}
 
 // KindOptions configures DecisionTableKind for packless or custom-pack Go integration.
 type KindOptions struct {
@@ -84,6 +129,7 @@ type Evaluator struct {
 	mu        sync.RWMutex
 	operators map[string]OperatorDef
 	exprFuncs map[string]expr.Func
+	limits    Limits
 }
 
 var defaultEvaluator = NewEvaluator()
@@ -93,7 +139,29 @@ func NewEvaluator() *Evaluator {
 	return &Evaluator{
 		operators: make(map[string]OperatorDef),
 		exprFuncs: make(map[string]expr.Func),
+		limits:    DefaultLimits(),
 	}
+}
+
+// SetLimits updates execution limits on e (zero/negative fields resolve to DefaultLimits()).
+func (e *Evaluator) SetLimits(limits Limits) error {
+	if e == nil {
+		return newError(CodeDecisionInvalid, "", "/limits", "evaluator cannot be nil")
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.limits = resolveLimits(limits)
+	return nil
+}
+
+func (e *Evaluator) currentLimits() Limits {
+	if e == nil {
+		return DefaultLimits()
+	}
+	e.mu.RLock()
+	l := e.limits
+	e.mu.RUnlock()
+	return resolveLimits(l)
 }
 
 // RegisterOperator registers a custom deterministic condition operator on e.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/dhawalhost/orphyl/decision"
 	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/expr"
 	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
 	"github.com/dhawalhost/orphyl/workflow"
@@ -861,5 +862,53 @@ func TestWorkflowRegisterAndRuntimeEdgeCases(t *testing.T) {
 	sliceOut[0] = "mutated"
 	if sliceRes.Steps["s"].Output.([]any)[0] != "a" {
 		t.Fatal("mutating fallback wrapped slice output mutated StepResult.Output")
+	}
+}
+
+func TestWorkflowLimits(t *testing.T) {
+	reg := engine.NewKindRegistry()
+	if err := workflow.RegisterAllDefaultKinds(reg); err != nil {
+		t.Fatal(err)
+	}
+
+	eng := workflow.NewEngine(workflow.WithLimits(workflow.Limits{
+		MaxSteps:         2,
+		MaxTemplateDepth: 2,
+		ExprLimits:       expr.Limits{MaxEvalSteps: 3},
+	}))
+
+	tooManySteps := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, workflow.DefaultKindID, "many", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{"id": "s1", "type": "set", "set": map[string]any{"a": 1}},
+				map[string]any{"id": "s2", "type": "set", "set": map[string]any{"b": 2}},
+				map[string]any{"id": "s3", "type": "set", "set": map[string]any{"c": 3}},
+			},
+		}),
+	}, engine.Reference{Kind: workflow.DefaultKindID, ID: "many", Version: "1.0.0"}, nil, nil)
+	if err := eng.Validate(tooManySteps); !engine.HasCode(err, workflow.CodeWorkflowLimitExceeded) {
+		t.Fatalf("expected %s for MaxSteps, got %v", workflow.CodeWorkflowLimitExceeded, err)
+	}
+
+	deepSet := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, workflow.DefaultKindID, "deep", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{"id": "s1", "type": "set", "set": map[string]any{"a": map[string]any{"b": map[string]any{"c": 1}}}},
+			},
+		}),
+	}, engine.Reference{Kind: workflow.DefaultKindID, ID: "deep", Version: "1.0.0"}, nil, nil)
+	if err := eng.Validate(deepSet); !engine.HasCode(err, workflow.CodeWorkflowLimitExceeded) {
+		t.Fatalf("expected %s for MaxTemplateDepth, got %v", workflow.CodeWorkflowLimitExceeded, err)
+	}
+
+	exprGraph := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, workflow.DefaultKindID, "expr_cap", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{"id": "s1", "type": "set", "set": map[string]any{"sum": map[string]any{"$expr": "1 + 2 + 3"}}},
+			},
+		}),
+	}, engine.Reference{Kind: workflow.DefaultKindID, ID: "expr_cap", Version: "1.0.0"}, nil, nil)
+	if _, err := eng.Run(context.Background(), exprGraph, json.RawMessage(`{}`)); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for ExprLimits.MaxEvalSteps, got %v", expr.CodeExprLimitExceeded, err)
 	}
 }

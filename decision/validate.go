@@ -61,8 +61,12 @@ func (e *Evaluator) validateSpecCollectExprParamPtrs(artifact string, spec Table
 		}
 	}
 
+	lim := e.currentLimits()
 	if len(spec.Rules) == 0 {
 		return nil, newError(CodeDecisionInvalid, artifact, "/spec/rules", "decision table rules cannot be empty")
+	}
+	if len(spec.Rules) > lim.MaxRules {
+		return nil, newError(CodeDecisionLimitExceeded, artifact, "/spec/rules", fmt.Sprintf("decision table rule count %d exceeds max %d", len(spec.Rules), lim.MaxRules))
 	}
 
 	hasParam := spec.Parameters != nil
@@ -81,10 +85,10 @@ func (e *Evaluator) validateSpecCollectExprParamPtrs(artifact string, spec Table
 		if len(r.Output) == 0 {
 			return nil, newError(CodeDecisionInvalid, artifact, prefix+"/output", "rule output must be a non-empty JSON object")
 		}
-		if err := e.validateOutputValue(artifact, prefix+"/output", r.Output, hasParam, &exprParamPtrs); err != nil {
+		if err := e.validateOutputValue(artifact, prefix+"/output", r.Output, hasParam, lim, &exprParamPtrs); err != nil {
 			return nil, err
 		}
-		if err := e.validateConditionNode(artifact, prefix+"/when", r.When, hasParam, &exprParamPtrs); err != nil {
+		if err := e.validateConditionNode(artifact, prefix+"/when", r.When, hasParam, lim, 1, &exprParamPtrs); err != nil {
 			return nil, err
 		}
 	}
@@ -93,15 +97,15 @@ func (e *Evaluator) validateSpecCollectExprParamPtrs(artifact string, spec Table
 		if len(spec.DefaultOutput) == 0 {
 			return nil, newError(CodeDecisionInvalid, artifact, "/spec/defaultOutput", "defaultOutput cannot be an empty object when specified")
 		}
-		if err := e.validateOutputValue(artifact, "/spec/defaultOutput", spec.DefaultOutput, hasParam, &exprParamPtrs); err != nil {
+		if err := e.validateOutputValue(artifact, "/spec/defaultOutput", spec.DefaultOutput, hasParam, lim, &exprParamPtrs); err != nil {
 			return nil, err
 		}
 	}
 	return exprParamPtrs, nil
 }
 
-func (e *Evaluator) parseAndCheckExpr(artifact, errPath, src string, hasParams bool, paramPtrsOut *[]string) error {
-	prog, err := expr.Parse(src)
+func (e *Evaluator) parseAndCheckExpr(artifact, errPath, src string, hasParams bool, lim Limits, paramPtrsOut *[]string) error {
+	prog, err := expr.ParseWithLimits(src, lim.ExprLimits)
 	if err != nil {
 		var engErr *engine.Error
 		if errors.As(err, &engErr) {
@@ -121,7 +125,7 @@ func (e *Evaluator) parseAndCheckExpr(artifact, errPath, src string, hasParams b
 	return nil
 }
 
-func (e *Evaluator) validateOutputValue(artifact, pathPrefix string, val any, hasParams bool, paramPtrsOut *[]string) error {
+func (e *Evaluator) validateOutputValue(artifact, pathPrefix string, val any, hasParams bool, lim Limits, paramPtrsOut *[]string) error {
 	switch tv := val.(type) {
 	case map[string]any:
 		if exprRaw, hasExpr := tv["$expr"]; hasExpr {
@@ -132,16 +136,16 @@ func (e *Evaluator) validateOutputValue(artifact, pathPrefix string, val any, ha
 			if !ok {
 				return newError(CodeDecisionInvalid, artifact, pathPrefix+"/$expr", "$expr value must be a string expression")
 			}
-			return e.parseAndCheckExpr(artifact, pathPrefix+"/$expr", src, hasParams, paramPtrsOut)
+			return e.parseAndCheckExpr(artifact, pathPrefix+"/$expr", src, hasParams, lim, paramPtrsOut)
 		}
 		for k, sub := range tv {
-			if err := e.validateOutputValue(artifact, engine.JoinPointer(pathPrefix, k), sub, hasParams, paramPtrsOut); err != nil {
+			if err := e.validateOutputValue(artifact, engine.JoinPointer(pathPrefix, k), sub, hasParams, lim, paramPtrsOut); err != nil {
 				return err
 			}
 		}
 	case []any:
 		for i, sub := range tv {
-			if err := e.validateOutputValue(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), sub, hasParams, paramPtrsOut); err != nil {
+			if err := e.validateOutputValue(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), sub, hasParams, lim, paramPtrsOut); err != nil {
 				return err
 			}
 		}
@@ -149,7 +153,10 @@ func (e *Evaluator) validateOutputValue(artifact, pathPrefix string, val any, ha
 	return nil
 }
 
-func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasParams bool, exprParamPtrsOut *[]string) error {
+func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node ConditionNode, hasParams bool, lim Limits, depth int, exprParamPtrsOut *[]string) error {
+	if depth > lim.MaxConditionDepth {
+		return newError(CodeDecisionLimitExceeded, artifact, pathPrefix, fmt.Sprintf("condition nesting depth %d exceeds max %d", depth, lim.MaxConditionDepth))
+	}
 	branches := 0
 	if node.All != nil {
 		branches++
@@ -176,7 +183,7 @@ func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node Cond
 			return newError(CodeDecisionInvalid, artifact, pathPrefix+"/all", "all combinator cannot be empty")
 		}
 		for i, child := range node.All {
-			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), child, hasParams, exprParamPtrsOut); err != nil {
+			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/all/%d", pathPrefix, i), child, hasParams, lim, depth+1, exprParamPtrsOut); err != nil {
 				return err
 			}
 		}
@@ -188,7 +195,7 @@ func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node Cond
 			return newError(CodeDecisionInvalid, artifact, pathPrefix+"/any", "any combinator cannot be empty")
 		}
 		for i, child := range node.Any {
-			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), child, hasParams, exprParamPtrsOut); err != nil {
+			if err := e.validateConditionNode(artifact, fmt.Sprintf("%s/any/%d", pathPrefix, i), child, hasParams, lim, depth+1, exprParamPtrsOut); err != nil {
 				return err
 			}
 		}
@@ -196,11 +203,11 @@ func (e *Evaluator) validateConditionNode(artifact, pathPrefix string, node Cond
 	}
 
 	if node.Not != nil {
-		return e.validateConditionNode(artifact, pathPrefix+"/not", *node.Not, hasParams, exprParamPtrsOut)
+		return e.validateConditionNode(artifact, pathPrefix+"/not", *node.Not, hasParams, lim, depth+1, exprParamPtrsOut)
 	}
 
 	if node.Expr != "" {
-		return e.parseAndCheckExpr(artifact, pathPrefix+"/expr", node.Expr, hasParams, exprParamPtrsOut)
+		return e.parseAndCheckExpr(artifact, pathPrefix+"/expr", node.Expr, hasParams, lim, exprParamPtrsOut)
 	}
 
 	// Leaf validation

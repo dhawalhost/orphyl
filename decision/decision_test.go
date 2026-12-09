@@ -8,6 +8,7 @@ import (
 
 	"github.com/dhawalhost/orphyl/decision"
 	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/expr"
 )
 
 func setupDecisionEnv(t *testing.T) (*engine.KindRegistry, *engine.DefinitionStore) {
@@ -992,5 +993,78 @@ func TestConditionExprLeafAndCompiledTableHotPath(t *testing.T) {
 	resolvedBad.Definitions[tableDef.Ref().String()] = defCopy
 	if _, err := decision.Evaluate(resolvedBad, json.RawMessage(`{}`)); !engine.HasCode(err, decision.CodeDecisionTypeMismatch) {
 		t.Fatalf("expected %s for non-bool when.expr, got %v", decision.CodeDecisionTypeMismatch, err)
+	}
+}
+
+func TestDecisionLimits(t *testing.T) {
+	ev := decision.NewEvaluator()
+	if err := ev.SetLimits(decision.Limits{
+		MaxRules:          2,
+		MaxConditionDepth: 2,
+		ExprLimits:        expr.Limits{MaxASTDepth: 2, MaxEvalSteps: 3},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// MaxRules check
+	tooManyRules := decision.TableSpec{
+		HitPolicy: decision.HitPolicyFirst,
+		Rules: []decision.Rule{
+			{ID: "r1", When: decision.ConditionNode{Field: "/a", Op: decision.OpExists}, Output: map[string]any{"x": 1}},
+			{ID: "r2", When: decision.ConditionNode{Field: "/b", Op: decision.OpExists}, Output: map[string]any{"x": 2}},
+			{ID: "r3", When: decision.ConditionNode{Field: "/c", Op: decision.OpExists}, Output: map[string]any{"x": 3}},
+		},
+	}
+	if err := ev.ValidateSpec("decision_table/many@1.0.0", tooManyRules); !engine.HasCode(err, decision.CodeDecisionLimitExceeded) {
+		t.Fatalf("expected %s for MaxRules, got %v", decision.CodeDecisionLimitExceeded, err)
+	}
+
+	// MaxConditionDepth check (depth 3: root all -> all -> leaf)
+	leaf := decision.ConditionNode{Field: "/a", Op: decision.OpExists}
+	deepCond := decision.TableSpec{
+		HitPolicy: decision.HitPolicyFirst,
+		Rules: []decision.Rule{{
+			ID:     "deep",
+			When:   decision.ConditionNode{All: []decision.ConditionNode{{All: []decision.ConditionNode{leaf}}}},
+			Output: map[string]any{"x": 1},
+		}},
+	}
+	if err := ev.ValidateSpec("decision_table/deep@1.0.0", deepCond); !engine.HasCode(err, decision.CodeDecisionLimitExceeded) {
+		t.Fatalf("expected %s for MaxConditionDepth, got %v", decision.CodeDecisionLimitExceeded, err)
+	}
+
+	// ExprLimits propagation at compile/validate and eval time
+	deepExprSpec := decision.TableSpec{
+		HitPolicy: decision.HitPolicyFirst,
+		Rules: []decision.Rule{{
+			ID:     "deep_expr",
+			When:   decision.ConditionNode{Expr: `(((input("/a") == 1)))`},
+			Output: map[string]any{"x": 1},
+		}},
+	}
+	if err := ev.ValidateSpec("decision_table/deep_expr@1.0.0", deepExprSpec); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for ExprLimits.MaxASTDepth, got %v", expr.CodeExprLimitExceeded, err)
+	}
+
+	reg := engine.NewKindRegistry()
+	if err := decision.RegisterDefaultKinds(reg); err != nil {
+		t.Fatal(err)
+	}
+	store := engine.NewDefinitionStore(reg)
+	def := engine.Definition{
+		APIVersion: engine.APIVersionV1,
+		Kind:       decision.DefaultKindID,
+		Metadata:   engine.Metadata{ID: "eval_cap", Version: "1.0.0", KindVersion: "1.0.0"},
+		Spec:       json.RawMessage(`{"hitPolicy":"first","rules":[{"id":"r1","when":{"expr":"1 + 2 + 3 == 6"},"output":{"ok":true}}]}`),
+	}
+	if _, err := store.Put(def); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := engine.NewResolver(reg, store).Resolve(def.Ref(), engine.Scope{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ev.Evaluate(resolved, json.RawMessage(`{}`)); !engine.HasCode(err, expr.CodeExprLimitExceeded) {
+		t.Fatalf("expected %s for ExprLimits.MaxEvalSteps, got %v", expr.CodeExprLimitExceeded, err)
 	}
 }
