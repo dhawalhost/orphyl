@@ -1,0 +1,19 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "ui_config",
+  "metadata": {
+    "id": "default",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "maxCreditLimit": 10000,
+    "requireVat": false,
+    "countries": [
+      { "value": "US", "label": "United States" },
+      { "value": "CA", "label": "Canada" },
+      { "value": "DE", "label": "Germany" },
+      { "value": "FR", "label": "France" }
+    ]
+  }
+}

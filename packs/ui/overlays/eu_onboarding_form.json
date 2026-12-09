@@ -1,0 +1,38 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "eu-onboarding-form",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "ui_spec",
+      "id": "onboarding_form",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "region": "eu"
+    },
+    "changes": {
+      "title": "EU Account Onboarding Form",
+      "labels": {
+        "submitBtn": "Submit EU Application"
+      },
+      "fields": [
+        {
+          "id": "vatNumber",
+          "type": "text",
+          "section": "business",
+          "order": 6,
+          "width": "half",
+          "label": "EU VAT Number",
+          "placeholder": "DE123456789",
+          "visibleWhen": "param('/requireVat') == true",
+          "requiredWhen": "param('/requireVat') == true",
+          "pattern": "^[A-Z]{2}[0-9A-Za-z]{8,12}$"
+        }
+      ]
+    }
+  }
+}

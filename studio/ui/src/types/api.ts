@@ -340,3 +340,78 @@ export interface WorkflowRunResponse {
   dryRun: boolean;
   parameterProvenance?: Record<string, Provenance>;
 }
+
+export interface ResolvedUISection {
+  id: string;
+  title?: string;
+  description?: string;
+  order: number;
+  collapsible?: boolean;
+  collapsed?: boolean;
+  visible: boolean;
+}
+
+export interface ResolvedUIOption {
+  value: unknown;
+  label: string;
+  disabled?: boolean;
+}
+
+export interface ResolvedUIField {
+  id: string;
+  name: string;
+  type: string;
+  section?: string;
+  order: number;
+  width: "full" | "half" | "third" | "quarter" | string;
+  label?: string;
+  placeholder?: string;
+  helpText?: string;
+  visible: boolean;
+  disabled: boolean;
+  readOnly: boolean;
+  required: boolean;
+  value?: unknown;
+  options?: ResolvedUIOption[];
+  min?: number | string;
+  max?: number | string;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  errors?: string[];
+  warnings?: string[];
+}
+
+export interface ResolvedUIAction {
+  id: string;
+  kind: "submit" | "button" | "reset" | "link" | string;
+  label?: string;
+  variant: "primary" | "secondary" | "danger" | "ghost" | string;
+  order: number;
+  visible: boolean;
+  disabled: boolean;
+  href?: string;
+}
+
+export interface UIValidationIssue {
+  fieldId: string;
+  ruleId?: string;
+  message: string;
+  severity: "error" | "warning" | string;
+}
+
+export interface UIEvaluateResponse {
+  uiRef: Reference;
+  title: string;
+  description?: string;
+  layout: string;
+  valid: boolean;
+  values: Record<string, unknown>;
+  sections?: ResolvedUISection[];
+  fields: ResolvedUIField[];
+  actions?: ResolvedUIAction[];
+  errors?: UIValidationIssue[];
+  warnings?: UIValidationIssue[];
+  fieldProvenance?: Record<string, Provenance>;
+  parameterProvenance?: Record<string, Provenance>;
+}

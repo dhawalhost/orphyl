@@ -1,0 +1,25 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "eu-ui-config",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "ui_config",
+      "id": "default",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "region": "eu"
+    },
+    "changes": {
+      "maxCreditLimit": 50000,
+      "requireVat": true,
+      "countries": [
+        { "value": "NL", "label": "Netherlands" }
+      ]
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "ui_config",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["maxCreditLimit", "countries", "requireVat"],
+      "properties": {
+        "maxCreditLimit": { "type": "number", "minimum": 0 },
+        "requireVat": { "type": "boolean" },
+        "countries": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["value", "label"],
+            "properties": {
+              "value": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1 }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "references": [],
+    "overrides": [
+      {
+        "path": "/maxCreditLimit",
+        "operation": "replace-scalar",
+        "min": 1000,
+        "max": 250000
+      },
+      {
+        "path": "/requireVat",
+        "operation": "replace-scalar"
+      },
+      {
+        "path": "/countries",
+        "operation": "array-entry-upsert",
+        "keyField": "value",
+        "allowRemove": true
+      }
+    ],
+    "constraints": [
+      { "type": "unique-by", "path": "/countries/*/value" }
+    ]
+  }
+}

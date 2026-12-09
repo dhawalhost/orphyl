@@ -14,6 +14,7 @@ import (
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
+	"github.com/dhawalhost/orphyl/ui"
 	"github.com/dhawalhost/orphyl/workflow"
 )
 
@@ -557,6 +558,12 @@ func (s *Server) handleTransformExecute(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleTemplateRender(w http.ResponseWriter, r *http.Request) {
 	s.handleGraphInputEndpoint(w, r, func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
 		return template.Render(resolved, input)
+	})
+}
+
+func (s *Server) handleUIEvaluate(w http.ResponseWriter, r *http.Request) {
+	s.handleGraphInputEndpoint(w, r, func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+		return ui.Evaluate(resolved, input)
 	})
 }
 

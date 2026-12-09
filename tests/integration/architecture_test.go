@@ -322,3 +322,42 @@ func TestWorkflowPackagePurityAndBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestUIPackagePurityAndBoundaries(t *testing.T) {
+	pkgs := listPackages(t, "./ui/...")
+	if len(pkgs) == 0 {
+		t.Fatal("expected at least one package under ./ui/...")
+	}
+
+	forbiddenPurity := []string{
+		"os",
+		"net",
+		"time",
+		"math/rand",
+		"crypto/rand",
+	}
+
+	for _, pkg := range pkgs {
+		for _, imp := range allImports(pkg) {
+			if isStdlib(imp) ||
+				isWithinPrefix(imp, modulePath+"/engine") ||
+				isWithinPrefix(imp, modulePath+"/expr") ||
+				isWithinPrefix(imp, modulePath+"/ui") {
+				continue
+			}
+			if isWithinPrefix(imp, modulePath) {
+				t.Errorf("Layer 2 boundary violation: %s imports forbidden internal package %q (only engine, expr, and ui packages are permitted)", pkg.ImportPath, imp)
+			} else {
+				t.Errorf("UI dependency violation: %s imports unapproved third-party package %q", pkg.ImportPath, imp)
+			}
+		}
+
+		for _, imp := range pkg.Imports {
+			for _, forbidden := range forbiddenPurity {
+				if isWithinPrefix(imp, forbidden) {
+					t.Errorf("UI purity violation: %s imports forbidden I/O/clock/randomness package %q in production code", pkg.ImportPath, imp)
+				}
+			}
+		}
+	}
+}

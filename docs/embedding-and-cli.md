@@ -14,6 +14,7 @@ Import the core and platform packages:
 - `github.com/dhawalhost/orphyl/transform` — pure Layer 2 Data Transformation Engine (`RegisterDefaultKinds`, `PipelineKind`, `Validate`, `Execute`, `Compile`).
 - `github.com/dhawalhost/orphyl/template` — pure Layer 2 Template Engine (`RegisterDefaultKinds`, `TemplateKind`, `Validate`, `Render`, `Compile`).
 - `github.com/dhawalhost/orphyl/workflow` — pure Layer 2 Workflow Engine (`RegisterAllDefaultKinds`, `WorkflowKind`, `Engine`, `Validate`, `Compile`, `Run`, `RunWithOptions`).
+- `github.com/dhawalhost/orphyl/ui` — pure Layer 2 Dynamic UI Engine (`RegisterDefaultKinds`, `UIKind`, `Engine`, `Validate`, `Compile`, `Evaluate`).
 - `github.com/dhawalhost/orphyl/studio` — optional HTTP API and embedded React + TypeScript + Tailwind Web UI (`NewServer`, `NewServerFromPack`, `Handler()`).
 
 > If your host app loads Kinds, Definitions, or Overlays from a database or embedded assets instead of disk, construct `engine.NewKindRegistry()` and `engine.NewDefinitionStore(reg)` directly and skip `pack.LoadDir`.
@@ -189,6 +190,23 @@ res, err := compiled.RunMap(context.Background(), map[string]any{
 // pass workflow.RunOptions{DryRun: true} via RunMapWithOptions to skip action execution.
 ```
 
+### Dynamic UI (`ui/` + `expr/`)
+
+```go
+// Pre-compile and evaluate a resolved ui_spec against runtime form state:
+compiled, err := ui.Compile(resolved)
+res, err := compiled.EvaluateMap(map[string]any{
+	"accountType":  "business",
+	"contactEmail": "ops@eu.de",
+	"country":      "NL",
+	"companyName":  "Acme BV",
+	"creditLimit":  15000,
+	"vatNumber":    "NL12345678B01",
+})
+// res.Valid, res.Values, res.Sections, res.Fields, res.Actions, res.Errors,
+// res.FieldProvenance, and res.ParameterProvenance capture UI state & provenance.
+```
+
 ---
 
 ## 2. CLI Reference (`cmd/orphyl`)
@@ -318,7 +336,7 @@ go run ./cmd/orphyl migrate \
 ---
 
 ### `studio`
-Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`, `/api/v1/decisions/evaluate`, `/api/v1/transforms/execute`, `/api/v1/templates/render`, `/api/v1/workflows/run`), including interactive Playgrounds for Decisions, Transforms, Templates, and Workflows alongside graph inspection, authoring, overlays, and migrations. End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
+Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`, `/api/v1/decisions/evaluate`, `/api/v1/transforms/execute`, `/api/v1/templates/render`, `/api/v1/workflows/run`, `/api/v1/ui/evaluate`), including interactive Playgrounds for Decisions, Transforms, Templates, Workflows, and Dynamic UI alongside graph inspection, authoring, overlays, and migrations. End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
 
 ```bash
 # Start read-only-disk studio on http://127.0.0.1:8080
@@ -415,5 +433,27 @@ printf '{"orderId":"ord-200","customerEmail":"hans@example.de","amount":1500,"ri
   --overlay ./packs/workflows/overlays/eu_template_vars.json \
   --overlay ./packs/workflows/overlays/eu_slots.json \
   --dry-run \
+  --input -
+```
+
+---
+
+### `ui`
+Resolves a `ui_spec` Definition (including referenced `ui_config` parameter snapshots and optional explicit `--scope key=value` / `--tenant` / `--env` `--overlay` files) and evaluates sections, fields, defaults, options, validations, and actions against `--input` JSON (or stdin `-`). Pass `--validate-only` to verify UI schema, expressions, label keys, and `param` pointers statically without runtime input.
+
+```bash
+# Base US onboarding form (individual mode)
+printf '{"accountType":"individual","contactEmail":"alice@example.com"}' | go run ./cmd/orphyl ui \
+  --pack ./packs/ui \
+  --root ui_spec/onboarding_form@1.0.0 \
+  --input -
+
+# EU regional scope overlays (VAT field upserted, NL option added, EU credit ceiling)
+printf '{"accountType":"business","contactEmail":"ops@eu.de","country":"NL","companyName":"Acme BV","creditLimit":15000,"vatNumber":"NL12345678B01"}' | go run ./cmd/orphyl ui \
+  --pack ./packs/ui \
+  --root ui_spec/onboarding_form@1.0.0 \
+  --scope region=eu \
+  --overlay ./packs/ui/overlays/eu_ui_config.json \
+  --overlay ./packs/ui/overlays/eu_onboarding_form.json \
   --input -
 ```

@@ -21,6 +21,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Data Transformation Engine** (`transform/`, `packs/transforms/`, `orphyl transform`): Pure declarative JSON-to-JSON mapping pipelines (`build` and `patch` modes; `copy`, `set`, `remove`, `project`, `map-array` operations; `when` / `filter` / `out(...)` chaining; `{"$expr"}` & `{"$param"}` template directives; pre-compiled `CompiledPipeline`; Studio `POST /api/v1/transforms/execute`) with per-step traces and parameter provenance.
 - **Template Engine** (`template/`, `packs/templates/`, `orphyl render`): Pure versioned text/Markdown/HTML/JSON/URL templates (`body` and multi-part `parts`; `{{@slot}}` & `slot()` copy overrides; `{{#if}}`/`{{#each}}` blocks; format-aware auto-escaping + raw `{{{...}}}`; pre-compiled `CompiledTemplate`; Studio `POST /api/v1/templates/render`) with slot and parameter provenance.
 - **Workflow Engine** (`workflow/`, `packs/workflows/`, `orphyl run`): Pure declarative DAG orchestrator composing `decision`, `transform`, `template`, `action`, and `set` steps in deterministic topological order (`when` & `dependency_skipped` propagation with `runOnSkippedDep`; host `ActionFunc` callbacks; `--dry-run` mode; `context.Context` cancellation; pre-compiled `CompiledWorkflow`; Studio `POST /api/v1/workflows/run`) with per-step and workflow-level provenance.
+- **Dynamic UI Engine** (`ui/`, `packs/ui/`, `orphyl ui`): Pure declarative form, detail, and wizard specification evaluator (`sections`, `fields`, `actions`; dynamic `visibleWhen`/`disabledWhen`/`readOnlyWhen`/`requiredWhen`; `defaultExpr`/`valueExpr`; param-backed options and `big.Rat` numeric/length/regex/expr validations; pre-compiled `CompiledUI`; Studio `POST /api/v1/ui/evaluate` + live preview playground) with field and parameter provenance.
 
 ## Provisional v0 Design Decisions
 
@@ -113,6 +114,15 @@ printf '{"orderId":"ord-200","customerEmail":"hans@example.de","amount":1500,"ri
   --overlay ./packs/workflows/overlays/eu_template_vars.json \
   --overlay ./packs/workflows/overlays/eu_slots.json \
   --dry-run \
+  --input -
+
+# Evaluate a Dynamic UI onboarding form with EU VAT + credit ceiling overlays
+printf '{"accountType":"business","contactEmail":"ops@eu.de","country":"NL","companyName":"Acme BV","creditLimit":15000,"vatNumber":"NL12345678B01"}' | go run ./cmd/orphyl ui \
+  --pack ./packs/ui \
+  --root ui_spec/onboarding_form@1.0.0 \
+  --scope region=eu \
+  --overlay ./packs/ui/overlays/eu_ui_config.json \
+  --overlay ./packs/ui/overlays/eu_onboarding_form.json \
   --input -
 
 # Launch Orphyl Studio (local HTTP API + schema-driven Web UI at http://127.0.0.1:8080)

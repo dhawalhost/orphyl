@@ -174,3 +174,12 @@ type WorkflowRunRequest struct {
 	Input          json.RawMessage  `json:"input"`
 	DryRun         bool             `json:"dryRun,omitempty"`
 }
+
+// UIEvaluateRequest evaluates a ui_spec inside ResolvedGraph against runtime JSON Input.
+type UIEvaluateRequest struct {
+	Root           string           `json:"root"`
+	Scope          engine.Scope     `json:"scope"`
+	OverlayKeys    []string         `json:"overlayKeys,omitempty"`
+	InlineOverlays []engine.Overlay `json:"inlineOverlays,omitempty"`
+	Input          json.RawMessage  `json:"input"`
+}

@@ -103,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/transforms/execute", s.handleTransformExecute)
 	mux.HandleFunc("POST /api/v1/templates/render", s.handleTemplateRender)
 	mux.HandleFunc("POST /api/v1/workflows/run", s.handleWorkflowRun)
+	mux.HandleFunc("POST /api/v1/ui/evaluate", s.handleUIEvaluate)
 
 	subFS, err := fs.Sub(webFS, "web/dist")
 	if err != nil {

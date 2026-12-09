@@ -66,3 +66,4 @@ jobs:
           ./orphyl validate --pack ./packs/transforms
           ./orphyl validate --pack ./packs/templates
           ./orphyl validate --pack ./packs/workflows
+          ./orphyl validate --pack ./packs/ui

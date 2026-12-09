@@ -22,6 +22,7 @@ import (
 	"github.com/dhawalhost/orphyl/studio"
 	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
+	"github.com/dhawalhost/orphyl/ui"
 	"github.com/dhawalhost/orphyl/workflow"
 )
 
@@ -65,6 +66,8 @@ func main() {
 		err = runRender(args)
 	case "run":
 		err = runWorkflow(args)
+	case "ui":
+		err = runUI(args)
 	case "studio":
 		err = runStudio(args)
 	case "-h", "--help", "help":
@@ -94,6 +97,7 @@ Commands:
   transform --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   render    --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   run       --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--dry-run] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  ui        --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   studio    --pack <dir> [--addr <host:port>] [--write]`)
 }
 
@@ -434,6 +438,19 @@ func runRender(args []string) error {
 		template.Validate,
 		func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
 			return template.Render(resolved, input)
+		},
+	)
+}
+
+func runUI(args []string) error {
+	return runGraphInputCommand(
+		"ui",
+		"ui spec reference (<kind>/<id>@<version>)",
+		"validate dynamic UI schema, expressions, labels, and param pointers without evaluating input",
+		args,
+		ui.Validate,
+		func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+			return ui.Evaluate(resolved, input)
 		},
 	)
 }

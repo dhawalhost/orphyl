@@ -19,6 +19,7 @@ import (
 	"github.com/dhawalhost/orphyl/studio"
 	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
+	"github.com/dhawalhost/orphyl/ui"
 	"github.com/dhawalhost/orphyl/workflow"
 )
 
@@ -657,5 +658,62 @@ func TestWorkflowRunEndpoint(t *testing.T) {
 	}
 	if reviewRes.Steps["notify_customer"].Status != workflow.StatusSkipped || reviewRes.Steps["notify_customer"].SkipReason != workflow.SkipReasonDependencySkipped {
 		t.Fatalf("expected notify_customer dependency_skipped, got %+v", reviewRes.Steps["notify_customer"])
+	}
+}
+
+func TestUIEvaluateEndpoint(t *testing.T) {
+	srv, err := studio.NewServerFromPack(filepath.Join("..", "packs", "ui"), studio.Options{})
+	if err != nil {
+		t.Fatalf("NewServerFromPack ui failed: %v", err)
+	}
+	h := srv.Handler()
+
+	// Base US individual -> business section hidden, vatNumber absent, valid=true
+	baseRec := doJSON(t, h, http.MethodPost, "/api/v1/ui/evaluate", studio.UIEvaluateRequest{
+		Root:  "ui_spec/onboarding_form@1.0.0",
+		Input: json.RawMessage(`{"accountType":"individual","contactEmail":"alice@example.com"}`),
+	})
+	if baseRec.Code != http.StatusOK {
+		t.Fatalf("base ui evaluate failed: %d %s", baseRec.Code, baseRec.Body.String())
+	}
+	var baseRes ui.Result
+	if err := json.Unmarshal(baseRec.Body.Bytes(), &baseRes); err != nil {
+		t.Fatal(err)
+	}
+	if !baseRes.Valid || baseRes.Title != "Account Onboarding Form" {
+		t.Fatalf("unexpected base ui result: %+v", baseRes)
+	}
+
+	// EU overlays with missing VAT on business -> valid=false, vatNumber present + required error, overlay provenance
+	euInvalidRec := doJSON(t, h, http.MethodPost, "/api/v1/ui/evaluate", studio.UIEvaluateRequest{
+		Root:        "ui_spec/onboarding_form@1.0.0",
+		Scope:       engine.Scope{"region": "eu"},
+		OverlayKeys: []string{"Overlay/eu-ui-config@1.0.0", "Overlay/eu-onboarding-form@1.0.0"},
+		Input:       json.RawMessage(`{"accountType":"business","contactEmail":"ops@eu.de","country":"NL","companyName":"Acme BV","creditLimit":15000}`),
+	})
+	if euInvalidRec.Code != http.StatusOK {
+		t.Fatalf("eu ui evaluate failed: %d %s", euInvalidRec.Code, euInvalidRec.Body.String())
+	}
+	var euRes ui.Result
+	if err := json.Unmarshal(euInvalidRec.Body.Bytes(), &euRes); err != nil {
+		t.Fatal(err)
+	}
+	if euRes.Valid || len(euRes.Errors) == 0 || euRes.Title != "EU Account Onboarding Form" {
+		t.Fatalf("expected invalid EU business UI lacking VAT, got valid=%v errs=%+v title=%q", euRes.Valid, euRes.Errors, euRes.Title)
+	}
+	if euRes.FieldProvenance["/spec/title"].Overlay != "eu-onboarding-form@1.0.0" {
+		t.Fatalf("expected overlay field provenance on /spec/title, got %+v", euRes.FieldProvenance)
+	}
+	if euRes.ParameterProvenance["/spec/maxCreditLimit"].Overlay != "eu-ui-config@1.0.0" {
+		t.Fatalf("expected overlay parameter provenance on /spec/maxCreditLimit, got %+v", euRes.ParameterProvenance)
+	}
+
+	// Non-object input rejected with 400 UI_INVALID
+	badRec := doJSON(t, h, http.MethodPost, "/api/v1/ui/evaluate", studio.UIEvaluateRequest{
+		Root:  "ui_spec/onboarding_form@1.0.0",
+		Input: json.RawMessage(`["bad"]`),
+	})
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), ui.CodeUIInvalid) {
+		t.Fatalf("expected UI_INVALID on non-object input, got %d %s", badRec.Code, badRec.Body.String())
 	}
 }

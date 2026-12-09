@@ -1,0 +1,140 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "ui_spec",
+  "metadata": {
+    "id": "onboarding_form",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "parameters": {
+      "kind": "ui_config",
+      "id": "default",
+      "version": "1.0.0"
+    },
+    "title": "Account Onboarding Form",
+    "description": "Dynamic account and billing configuration form",
+    "layout": "form",
+    "labels": {
+      "secProfile": "Profile Details",
+      "secBusiness": "Business & Limits",
+      "submitBtn": "Submit Application"
+    },
+    "sections": [
+      {
+        "id": "profile",
+        "labelKey": "secProfile",
+        "order": 1
+      },
+      {
+        "id": "business",
+        "labelKey": "secBusiness",
+        "order": 2,
+        "visibleWhen": "input('/accountType') == 'business'"
+      }
+    ],
+    "fields": [
+      {
+        "id": "accountType",
+        "type": "select",
+        "section": "profile",
+        "order": 1,
+        "width": "half",
+        "label": "Account Type",
+        "required": true,
+        "defaultValue": "individual",
+        "options": [
+          { "value": "individual", "label": "Individual" },
+          { "value": "business", "label": "Business" }
+        ]
+      },
+      {
+        "id": "contactEmail",
+        "type": "email",
+        "section": "profile",
+        "order": 2,
+        "width": "half",
+        "label": "Contact Email",
+        "placeholder": "ops@example.com",
+        "required": true
+      },
+      {
+        "id": "country",
+        "type": "select",
+        "section": "profile",
+        "order": 3,
+        "width": "half",
+        "label": "Country",
+        "required": true,
+        "defaultValue": "US",
+        "optionsParam": "/countries"
+      },
+      {
+        "id": "companyName",
+        "type": "text",
+        "section": "business",
+        "order": 4,
+        "width": "half",
+        "label": "Company Name",
+        "requiredWhen": "input('/accountType') == 'business'",
+        "minLength": 2,
+        "maxLength": 80
+      },
+      {
+        "id": "creditLimit",
+        "type": "number",
+        "section": "business",
+        "order": 5,
+        "width": "half",
+        "label": "Credit Limit",
+        "helpText": "Subject to regional credit ceiling",
+        "defaultValue": 2500,
+        "min": 100,
+        "maxParam": "/maxCreditLimit"
+      },
+      {
+        "id": "riskOverrideNote",
+        "type": "text",
+        "section": "business",
+        "order": 7,
+        "width": "full",
+        "label": "High-Limit Justification",
+        "disabledWhen": "out('/creditLimit') <= 5000",
+        "rules": [
+          {
+            "id": "soft_warn",
+            "expr": "out('/creditLimit') <= 8000 || len(trim(coalesce(item(''), ''))) > 0",
+            "message": "Consider adding justification for limits above 8,000",
+            "severity": "warning"
+          }
+        ]
+      },
+      {
+        "id": "displaySummary",
+        "type": "display",
+        "section": "profile",
+        "order": 8,
+        "width": "full",
+        "label": "Summary",
+        "valueExpr": "concat(upper(out('/accountType')), ' · ', out('/country'))"
+      }
+    ],
+    "actions": [
+      {
+        "id": "reset",
+        "kind": "reset",
+        "label": "Reset",
+        "variant": "ghost",
+        "order": 1
+      },
+      {
+        "id": "submit",
+        "kind": "submit",
+        "labelKey": "submitBtn",
+        "variant": "primary",
+        "order": 2,
+        "disableWhenInvalid": true
+      }
+    ]
+  }
+}

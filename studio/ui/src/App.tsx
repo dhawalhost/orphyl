@@ -6,6 +6,7 @@ import {
   FilePlus2,
   GitBranch,
   Layers,
+  LayoutTemplate,
   RefreshCw,
   Scale,
   SlidersHorizontal,
@@ -22,6 +23,7 @@ import { OverlayView } from "./views/OverlayView";
 import { ResolveView } from "./views/ResolveView";
 import { TemplateView, isTemplateDefinition } from "./views/TemplateView";
 import { TransformView, isTransformDefinition } from "./views/TransformView";
+import { UIView, isUIDefinition } from "./views/UIView";
 import { WorkflowView, isWorkflowDefinition } from "./views/WorkflowView";
 
 type TabID =
@@ -33,7 +35,8 @@ type TabID =
   | "decision"
   | "transform"
   | "template"
-  | "workflow";
+  | "workflow"
+  | "ui";
 
 const WORKSPACE_NAV: Array<{ id: TabID; label: string; Icon: typeof GitBranch }> =
   [
@@ -59,6 +62,7 @@ const PLAYGROUND_NAV: Array<{
   },
   { id: "template", label: "Templates", Icon: FileCode2, match: isTemplateDefinition },
   { id: "workflow", label: "Workflows", Icon: Workflow, match: isWorkflowDefinition },
+  { id: "ui", label: "Dynamic UI", Icon: LayoutTemplate, match: isUIDefinition },
 ];
 
 export default function App() {
@@ -262,6 +266,7 @@ export default function App() {
               {tab === "transform" && <TransformView workspace={workspace} />}
               {tab === "template" && <TemplateView workspace={workspace} />}
               {tab === "workflow" && <WorkflowView workspace={workspace} />}
+              {tab === "ui" && <UIView workspace={workspace} />}
             </>
           )}
         </main>

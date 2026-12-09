@@ -111,6 +111,10 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 ### 17. Studio Web UI Runtime Playgrounds (`studio/ui/`)
 - Wired the Studio Web UI sidebar with interactive Playgrounds for all 4 Layer 2 runtime engines: `Decisions` (`POST /api/v1/decisions/evaluate`), `Transforms` (`POST /api/v1/transforms/execute`), `Templates` (`POST /api/v1/templates/render` with sandboxed HTML preview), and `Workflows` (`POST /api/v1/workflows/run` with preset scenarios, `dryRun` toggle, topological execution strip, and per-step outputs/provenance), rebuilt into the embedded `studio/web/dist/` bundle.
 
+### 18. P7 Dynamic UI Engine (`ui/`, `packs/ui/`, `orphyl ui`)
+- Implemented pure Layer 2 Dynamic UI package (`ui/`) supporting `ui_config` and `ui_spec` definitions, `expr/`-backed visibility/requiredness/read-only/validation rules, static/dynamic options, overlay-aware configuration, and deterministic layout/field/section evaluation.
+- Added canonical `packs/ui/` capability pack (`ui_config/default@1.0.0`, `ui_spec/onboarding_form@1.0.0`, and EU overlays), `orphyl ui` CLI subcommand, Studio `POST /api/v1/ui/evaluate` endpoint + `UIView.tsx` interactive Playground, purity boundary test, unit/integration tests, and benchmarks.
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)
@@ -147,4 +151,4 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 | **P4 — Multi-Target Composition & `diff`**    | Multi-target overlays (<=1 per target), complex generic graphs, and deterministic `diff`             | Done (v0) | Multi-target graphs resolve and diff deterministically     |
 | **P5 — Migration**                          | Explicit version upgrades (`migrate/` + `orphyl migrate`)                                            | Done (v0) | Old instances upgraded safely into immutable snapshots     |
 | **P6 — Product validation**                 | Test with other developers/users                                                                     | Pending   | Evidence of adoption and differentiation                  |
-| **P7 — Expansion**                          | Modular platform capabilities built on Core (`studio/`, `decision/`, `expr/`, `transform/`, `template/`, `workflow/`) | In Progress | UI (`studio/`), decision (`decision/`), expressions (`expr/`), transforms (`transform/`), templates (`template/`), workflows (`workflow/`), Dynamic UI |
+| **P7 — Expansion**                          | Modular platform capabilities built on Core (`studio/`, `decision/`, `expr/`, `transform/`, `template/`, `workflow/`, `ui/`) | In Progress | UI (`studio/`), decision (`decision/`), expressions (`expr/`), transforms (`transform/`), templates (`template/`), workflows (`workflow/`), Dynamic UI (`ui/`) |
