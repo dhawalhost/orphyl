@@ -318,7 +318,7 @@ go run ./cmd/orphyl migrate \
 ---
 
 ### `studio`
-Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`, `/api/v1/decisions/evaluate`, `/api/v1/transforms/execute`, `/api/v1/templates/render`, `/api/v1/workflows/run`). End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
+Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`, `/api/v1/decisions/evaluate`, `/api/v1/transforms/execute`, `/api/v1/templates/render`, `/api/v1/workflows/run`), including interactive Playgrounds for Decisions, Transforms, Templates, and Workflows alongside graph inspection, authoring, overlays, and migrations. End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
 
 ```bash
 # Start read-only-disk studio on http://127.0.0.1:8080

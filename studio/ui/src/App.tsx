@@ -1,29 +1,64 @@
 import { useCallback, useEffect, useState } from "react";
 import {
+  ArrowLeftRight,
   BookOpen,
+  FileCode2,
   FilePlus2,
   GitBranch,
   Layers,
   RefreshCw,
+  Scale,
   SlidersHorizontal,
+  Workflow,
 } from "lucide-react";
 import { ErrorBanner } from "./components/ErrorBanner";
 import { apiRequest } from "./lib/api";
-import type { WorkspaceResponse } from "./types/api";
+import type { DefinitionItem, WorkspaceResponse } from "./types/api";
 import { AuthorView } from "./views/AuthorView";
+import { DecisionView, isDecisionDefinition } from "./views/DecisionView";
 import { KindsView } from "./views/KindsView";
 import { MigrateView } from "./views/MigrateView";
 import { OverlayView } from "./views/OverlayView";
 import { ResolveView } from "./views/ResolveView";
+import { TemplateView, isTemplateDefinition } from "./views/TemplateView";
+import { TransformView, isTransformDefinition } from "./views/TransformView";
+import { WorkflowView, isWorkflowDefinition } from "./views/WorkflowView";
 
-type TabID = "resolve" | "author" | "overlay" | "migrate" | "kinds";
+type TabID =
+  | "resolve"
+  | "author"
+  | "overlay"
+  | "migrate"
+  | "kinds"
+  | "decision"
+  | "transform"
+  | "template"
+  | "workflow";
 
-const NAV_ITEMS: Array<{ id: TabID; label: string; Icon: typeof GitBranch }> = [
-  { id: "resolve", label: "Graph & Resolve", Icon: GitBranch },
-  { id: "author", label: "Author Definition", Icon: FilePlus2 },
-  { id: "overlay", label: "Overlay Builder", Icon: SlidersHorizontal },
-  { id: "migrate", label: "Migrations", Icon: Layers },
-  { id: "kinds", label: "Kinds Catalog", Icon: BookOpen },
+const WORKSPACE_NAV: Array<{ id: TabID; label: string; Icon: typeof GitBranch }> =
+  [
+    { id: "resolve", label: "Graph & Resolve", Icon: GitBranch },
+    { id: "author", label: "Author Definition", Icon: FilePlus2 },
+    { id: "overlay", label: "Overlay Builder", Icon: SlidersHorizontal },
+    { id: "migrate", label: "Migrations", Icon: Layers },
+    { id: "kinds", label: "Kinds Catalog", Icon: BookOpen },
+  ];
+
+const PLAYGROUND_NAV: Array<{
+  id: TabID;
+  label: string;
+  Icon: typeof Scale;
+  match: (d: DefinitionItem) => boolean;
+}> = [
+  { id: "decision", label: "Decisions", Icon: Scale, match: isDecisionDefinition },
+  {
+    id: "transform",
+    label: "Transforms",
+    Icon: ArrowLeftRight,
+    match: isTransformDefinition,
+  },
+  { id: "template", label: "Templates", Icon: FileCode2, match: isTemplateDefinition },
+  { id: "workflow", label: "Workflows", Icon: Workflow, match: isWorkflowDefinition },
 ];
 
 export default function App() {
@@ -92,25 +127,74 @@ export default function App() {
 
       <div className="grid min-h-[calc(100vh-61px)] grid-cols-1 md:grid-cols-[224px_1fr]">
         <aside className="flex flex-col justify-between border-b border-slate-200 bg-white p-3 md:border-r md:border-b-0">
-          <nav className="flex flex-col gap-1" aria-label="Studio navigation">
-            {NAV_ITEMS.map(({ id, label, Icon }) => {
-              const active = tab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setTab(id)}
-                  className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition ${
-                    active
-                      ? "bg-blue-50 font-semibold text-blue-700"
-                      : "font-medium text-slate-700 hover:bg-slate-100"
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+          <nav className="flex flex-col gap-4" aria-label="Studio navigation">
+            <div>
+              <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                Workspace
+              </div>
+              <div className="flex flex-col gap-1">
+                {WORKSPACE_NAV.map(({ id, label, Icon }) => {
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTab(id)}
+                      className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm transition ${
+                        active
+                          ? "bg-blue-50 font-semibold text-blue-700"
+                          : "font-medium text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                Playgrounds
+              </div>
+              <div className="flex flex-col gap-1">
+                {PLAYGROUND_NAV.map(({ id, label, Icon, match }) => {
+                  const active = tab === id;
+                  const count = workspace
+                    ? workspace.definitions.filter(match).length
+                    : 0;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTab(id)}
+                      className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition ${
+                        active
+                          ? "bg-blue-50 font-semibold text-blue-700"
+                          : "font-medium text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span>{label}</span>
+                      </span>
+                      {count > 0 && (
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                            active
+                              ? "bg-blue-100 text-blue-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </nav>
 
           {workspace && (
@@ -174,6 +258,10 @@ export default function App() {
                 />
               )}
               {tab === "kinds" && <KindsView workspace={workspace} />}
+              {tab === "decision" && <DecisionView workspace={workspace} />}
+              {tab === "transform" && <TransformView workspace={workspace} />}
+              {tab === "template" && <TemplateView workspace={workspace} />}
+              {tab === "workflow" && <WorkflowView workspace={workspace} />}
             </>
           )}
         </main>

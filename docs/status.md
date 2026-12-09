@@ -108,6 +108,9 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added pure Layer 2 `workflow/` orchestrator package (`github.com/dhawalhost/orphyl/workflow`) importing only `engine/`, `expr/`, `decision/`, `transform/`, and `template/` + pure stdlib (enforced by `TestWorkflowPackagePurityAndBoundaries`), supporting 5 step types (`decision`, `transform`, `template`, `action`, `set`), deterministic Kahn topological sorting (`WORKFLOW_CYCLE_DETECTED`, `WORKFLOW_UNKNOWN_DEPENDENCY`), `when` conditions, `dependency_skipped` & `runOnSkippedDep` propagation, host-registered `ActionFunc` callbacks, `RunOptions{DryRun: true}`, `context.Context` cancellation, `has_param` guard propagation, pre-compiled `CompiledWorkflow` (`Compile` / `RunMapWithOptions`), `RegisterAllDefaultKinds`, and isolated per-step + workflow-level provenance.
 - Added standard capability pack [packs/workflows](../packs/workflows) (`workflow_config@1.0.0`, `workflow_spec@1.0.0`, plus composed `decision`/`transform`/`template` kinds and `order_fulfillment@1.0.0` DAG + EU overlays), wired `orphyl run` (with `--dry-run`) CLI and Studio `POST /api/v1/workflows/run`, and added `./packs/workflows` validation to CI.
 
+### 17. Studio Web UI Runtime Playgrounds (`studio/ui/`)
+- Wired the Studio Web UI sidebar with interactive Playgrounds for all 4 Layer 2 runtime engines: `Decisions` (`POST /api/v1/decisions/evaluate`), `Transforms` (`POST /api/v1/transforms/execute`), `Templates` (`POST /api/v1/templates/render` with sandboxed HTML preview), and `Workflows` (`POST /api/v1/workflows/run` with preset scenarios, `dryRun` toggle, topological execution strip, and per-step outputs/provenance), rebuilt into the embedded `studio/web/dist/` bundle.
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)

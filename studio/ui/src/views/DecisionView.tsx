@@ -15,7 +15,8 @@ interface DecisionViewProps {
   workspace: WorkspaceResponse;
 }
 
-function isDecisionDefinition(d: DefinitionItem): boolean {
+export function isDecisionDefinition(d: DefinitionItem): boolean {
+  if (d.kind === "decision_table") return true;
   const spec = d.definition.spec;
   return (
     typeof spec === "object" &&
@@ -50,11 +51,10 @@ export function DecisionView({ workspace }: DecisionViewProps) {
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    if (!root && candidates.length > 0) {
-      setRoot(candidates[0].ref);
+    if (!candidates.some((d) => d.ref === root)) {
+      setRoot(candidates[0]?.ref ?? "");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspace.definitions.length]);
+  }, [candidates, root]);
 
   function toggleOverlay(key: string, ovScope?: Scope) {
     setSelectedOverlays((prev) => {

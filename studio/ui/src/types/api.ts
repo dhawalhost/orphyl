@@ -291,3 +291,52 @@ export interface DecisionEvaluateResponse {
   parameterProvenance?: Record<string, Provenance>;
   trace: RuleTrace[];
 }
+
+export interface TransformStepTrace {
+  stepId: string;
+  op: string;
+  target?: string;
+  applied: boolean;
+  skipped?: boolean;
+  itemsIn?: number;
+  itemsOut?: number;
+  paramPaths?: string[];
+}
+
+export interface TransformExecuteResponse {
+  pipelineRef: Reference;
+  mode: string;
+  output: Record<string, unknown>;
+  parameterProvenance?: Record<string, Provenance>;
+  trace: TransformStepTrace[];
+}
+
+export interface TemplateRenderResponse {
+  templateRef: Reference;
+  format: string;
+  rendered?: string;
+  parts?: Record<string, string>;
+  slotProvenance?: Record<string, Provenance>;
+  parameterProvenance?: Record<string, Provenance>;
+}
+
+export interface WorkflowStepResult {
+  id: string;
+  type: "decision" | "transform" | "template" | "action" | "set" | string;
+  status: "completed" | "skipped" | "dry_run" | string;
+  skipReason?: string;
+  targetRef?: Reference;
+  action?: string;
+  output?: unknown;
+  slotProvenance?: Record<string, Provenance>;
+  parameterProvenance?: Record<string, Provenance>;
+}
+
+export interface WorkflowRunResponse {
+  workflowRef: Reference;
+  executionOrder: string[];
+  steps: Record<string, WorkflowStepResult>;
+  output?: Record<string, unknown>;
+  dryRun: boolean;
+  parameterProvenance?: Record<string, Provenance>;
+}
