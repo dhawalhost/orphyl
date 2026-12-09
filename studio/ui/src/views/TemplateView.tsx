@@ -212,6 +212,8 @@ export function TemplateView({ workspace }: TemplateViewProps) {
             Template Definition
           </span>
           <select
+            id="template-root"
+            name="templateRoot"
             value={root}
             onChange={(e) => setRoot(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-sm"
@@ -244,6 +246,8 @@ export function TemplateView({ workspace }: TemplateViewProps) {
             Runtime JSON Input
           </h2>
           <textarea
+            id="template-input"
+            name="templateInput"
             rows={11}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}

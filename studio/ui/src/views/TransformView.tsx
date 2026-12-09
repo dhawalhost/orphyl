@@ -133,6 +133,8 @@ export function TransformView({ workspace }: TransformViewProps) {
             Transform Pipeline Definition
           </span>
           <select
+            id="transform-root"
+            name="transformRoot"
             value={root}
             onChange={(e) => setRoot(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-sm"
@@ -165,6 +167,8 @@ export function TransformView({ workspace }: TransformViewProps) {
             Runtime JSON Input
           </h2>
           <textarea
+            id="transform-input"
+            name="transformInput"
             rows={11}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}

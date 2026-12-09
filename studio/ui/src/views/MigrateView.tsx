@@ -102,6 +102,8 @@ export function MigrateView({ workspace, onWorkspaceChanged }: MigrateViewProps)
             Migration Artifact
           </span>
           <select
+            id="migrate-migration"
+            name="migrateMigration"
             value={migKey}
             onChange={(e) => setMigKey(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
@@ -123,6 +125,8 @@ export function MigrateView({ workspace, onWorkspaceChanged }: MigrateViewProps)
             Source Definition
           </span>
           <select
+            id="migrate-target"
+            name="migrateTarget"
             value={targetRef}
             onChange={(e) => setTargetRef(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
@@ -140,6 +144,8 @@ export function MigrateView({ workspace, onWorkspaceChanged }: MigrateViewProps)
             New Definition Version
           </span>
           <input
+            id="migrate-new-version"
+            name="migrateNewVersion"
             type="text"
             value={newVersion}
             onChange={(e) => setNewVersion(e.target.value)}
@@ -152,6 +158,8 @@ export function MigrateView({ workspace, onWorkspaceChanged }: MigrateViewProps)
             New Overlay Version (optional)
           </span>
           <input
+            id="migrate-overlay-version"
+            name="migrateOverlayVersion"
             type="text"
             value={newOverlayVersion}
             onChange={(e) => setNewOverlayVersion(e.target.value)}
@@ -171,12 +179,14 @@ export function MigrateView({ workspace, onWorkspaceChanged }: MigrateViewProps)
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
-            {matchingOverlays.map((o) => (
+            {matchingOverlays.map((o, idx) => (
               <label
                 key={o.key}
                 className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5"
               >
                 <input
+                  id={`migrate-overlay-${idx}`}
+                  name="migrateOverlays"
                   type="checkbox"
                   checked={checkedOverlays.includes(o.key)}
                   onChange={(e) =>

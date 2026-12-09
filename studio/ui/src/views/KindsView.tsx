@@ -27,6 +27,8 @@ export function KindsView({ workspace }: KindsViewProps) {
           </p>
         </div>
         <input
+          id="kinds-search"
+          name="kindsSearch"
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

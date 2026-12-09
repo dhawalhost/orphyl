@@ -187,6 +187,8 @@ export function WorkflowView({ workspace }: WorkflowViewProps) {
             Workflow Definition
           </span>
           <select
+            id="workflow-root"
+            name="workflowRoot"
             value={root}
             onChange={(e) => setRoot(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-sm"
@@ -214,6 +216,8 @@ export function WorkflowView({ workspace }: WorkflowViewProps) {
           </button>
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
             <input
+              id="workflow-dry-run"
+              name="workflowDryRun"
               type="checkbox"
               checked={dryRun}
               onChange={(e) => setDryRun(e.target.checked)}
@@ -246,6 +250,8 @@ export function WorkflowView({ workspace }: WorkflowViewProps) {
             </div>
           </div>
           <textarea
+            id="workflow-input"
+            name="workflowInput"
             rows={11}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}

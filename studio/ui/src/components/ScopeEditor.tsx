@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import type { Scope } from "../types/api";
 
@@ -50,6 +50,7 @@ export function ScopeEditor({
   defaultKey = "region",
   defaultValue = "",
 }: ScopeEditorProps) {
+  const idPrefix = useId();
   const idCounter = useRef(1);
   const nextID = () => idCounter.current++;
   const [rows, setRows] = useState<Row[]>(() => toRows(scope, nextID));
@@ -97,6 +98,8 @@ export function ScopeEditor({
               className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5"
             >
               <input
+                id={`${idPrefix}-key-${row.id}`}
+                name="scopeKey"
                 type="text"
                 value={row.key}
                 placeholder="key (e.g. tenant, region, plan)"
@@ -109,6 +112,8 @@ export function ScopeEditor({
                 className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
               />
               <input
+                id={`${idPrefix}-value-${row.id}`}
+                name="scopeValue"
                 type="text"
                 value={row.value}
                 placeholder="value (e.g. acme, eu, pro)"

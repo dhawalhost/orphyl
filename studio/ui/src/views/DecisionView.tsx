@@ -133,6 +133,8 @@ export function DecisionView({ workspace }: DecisionViewProps) {
             Decision Table Definition
           </span>
           <select
+            id="decision-root"
+            name="decisionRoot"
             value={root}
             onChange={(e) => setRoot(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
@@ -165,6 +167,8 @@ export function DecisionView({ workspace }: DecisionViewProps) {
             Runtime JSON Input
           </h2>
           <textarea
+            id="decision-input"
+            name="decisionInput"
             rows={10}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
@@ -180,12 +184,14 @@ export function DecisionView({ workspace }: DecisionViewProps) {
               </p>
             ) : (
               <div className="flex flex-col gap-1.5">
-                {workspace.overlays.map((o) => (
+                {workspace.overlays.map((o, idx) => (
                   <label
                     key={o.key}
                     className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs"
                   >
                     <input
+                      id={`decision-overlay-${idx}`}
+                      name="decisionOverlayKeys"
                       type="checkbox"
                       checked={selectedOverlays.includes(o.key)}
                       onChange={() => toggleOverlay(o.key, o.scope)}

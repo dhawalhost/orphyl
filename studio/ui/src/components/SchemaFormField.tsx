@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import {
   defaultForSchema,
@@ -25,7 +26,9 @@ export function SchemaFormField({
   definitions,
   onChange,
 }: SchemaFormFieldProps) {
+  const fieldId = useId();
   const ptr = formatPointer(tokens);
+  const fieldName = ptr || "spec";
   const label = tokens.length ? tokens[tokens.length - 1] : "spec";
   const refRule = ptr ? matchRefRule(kind, ptr) : null;
 
@@ -43,6 +46,8 @@ export function SchemaFormField({
         </span>
         {matches.length > 0 ? (
           <select
+            id={fieldId}
+            name={fieldName}
             value={matches.some((m) => m.ref === curRef) ? curRef : ""}
             onChange={(e) => {
               if (!e.target.value) {
@@ -139,9 +144,11 @@ export function SchemaFormField({
           </button>
         </div>
         <div className="flex flex-col gap-2">
-          {Object.entries(mapObj).map(([mk, mv]) => (
+          {Object.entries(mapObj).map(([mk, mv], idx) => (
             <div key={mk} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
               <input
+                id={`${fieldId}-k-${idx}`}
+                name={`${fieldName}/key/${idx}`}
                 type="text"
                 defaultValue={mk}
                 onBlur={(e) => {
@@ -156,6 +163,8 @@ export function SchemaFormField({
                 className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
               />
               <input
+                id={`${fieldId}-v-${idx}`}
+                name={`${fieldName}/val/${idx}`}
                 type={isNum ? "number" : "text"}
                 step={ap?.type === "number" ? "any" : "1"}
                 value={String(mv ?? "")}
@@ -251,6 +260,8 @@ export function SchemaFormField({
           {required ? " *" : ""}
         </span>
         <select
+          id={fieldId}
+          name={fieldName}
           value={String(value ?? schema.enum[0] ?? "")}
           onChange={(e) => onChange(tokens, e.target.value)}
           className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm"
@@ -273,6 +284,8 @@ export function SchemaFormField({
           {required ? " *" : ""}
         </span>
         <input
+          id={fieldId}
+          name={fieldName}
           type="checkbox"
           checked={Boolean(value)}
           onChange={(e) => onChange(tokens, e.target.checked)}
@@ -290,6 +303,8 @@ export function SchemaFormField({
           {required ? " *" : ""}
         </span>
         <input
+          id={fieldId}
+          name={fieldName}
           type="number"
           step={schema.type === "number" ? "any" : "1"}
           value={value === undefined ? "" : String(value)}
@@ -313,6 +328,8 @@ export function SchemaFormField({
         {required ? " *" : ""}
       </span>
       <input
+        id={fieldId}
+        name={fieldName}
         type="text"
         value={value === undefined ? "" : String(value)}
         onChange={(e) => {

@@ -157,6 +157,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
             Target Definition
           </span>
           <select
+            id="overlay-target"
+            name="overlayTarget"
             value={targetRef}
             onChange={(e) => setTargetRef(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
@@ -174,6 +176,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
             Overlay ID
           </span>
           <input
+            id="overlay-id"
+            name="overlayId"
             type="text"
             value={ovID}
             onChange={(e) => setOvID(e.target.value)}
@@ -184,6 +188,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
         <label className="flex flex-col gap-1">
           <span className="text-xs font-semibold text-slate-600">Version</span>
           <input
+            id="overlay-version"
+            name="overlayVersion"
             type="text"
             value={ovVersion}
             onChange={(e) => setOvVersion(e.target.value)}
@@ -206,6 +212,7 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
             </p>
           ) : (
             kind.spec.overrides.map((rule) => {
+              const safeRuleId = rule.path.replace(/[^a-zA-Z0-9_-]/g, "_");
               const tokens = parsePointer(rule.path);
               const baseVal = getAtTokens(defItem?.definition.spec ?? {}, tokens);
               const curVal = getAtTokens(changes, tokens);
@@ -244,6 +251,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                   <div className="flex items-center justify-between gap-2">
                     <label className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-800">
                       <input
+                        id={`overlay-rule-${safeRuleId}`}
+                        name={`ruleToggle${rule.path}`}
                         type="checkbox"
                         checked={enabled}
                         onChange={(e) => toggleRule(rule, e.target.checked)}
@@ -284,6 +293,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                             </div>
                           ) : Array.isArray(scalarSchema?.enum) ? (
                             <select
+                              id={`overlay-val-${safeRuleId}`}
+                              name={`ruleVal${rule.path}`}
                               value={String(curVal ?? baseVal ?? "")}
                               onChange={(e) =>
                                 setChanges((prev) =>
@@ -300,6 +311,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                             </select>
                           ) : scalarSchema?.type === "boolean" ? (
                             <input
+                              id={`overlay-val-${safeRuleId}`}
+                              name={`ruleVal${rule.path}`}
                               type="checkbox"
                               checked={Boolean(curVal ?? baseVal)}
                               onChange={(e) =>
@@ -311,6 +324,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                             />
                           ) : (
                             <input
+                              id={`overlay-val-${safeRuleId}`}
+                              name={`ruleVal${rule.path}`}
                               type={
                                 typeof baseVal === "number" ||
                                 scalarSchema?.type === "integer" ||
@@ -359,6 +374,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                         rule.operation === "array-entry-replace" ? (
                         <div className="flex flex-col gap-1.5">
                           <textarea
+                            id={`overlay-array-${safeRuleId}`}
+                            name={`ruleArray${rule.path}`}
                             rows={6}
                             value={
                               arrayDrafts[rule.path]?.text ??
@@ -441,6 +458,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                                   </span>
                                 ) : useJSONInput ? (
                                   <textarea
+                                    id={`overlay-map-${safeRuleId}-${ek.replace(/[^a-zA-Z0-9_-]/g, "_")}`}
+                                    name={`ruleMap${rule.path}/${ek}`}
                                     rows={3}
                                     defaultValue={JSON.stringify(ev ?? {}, null, 2)}
                                     onChange={(e) => {
@@ -463,6 +482,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                                   />
                                 ) : (
                                   <input
+                                    id={`overlay-map-${safeRuleId}-${ek.replace(/[^a-zA-Z0-9_-]/g, "_")}`}
+                                    name={`ruleMap${rule.path}/${ek}`}
                                     type={isNum ? "number" : "text"}
                                     value={String(ev ?? "")}
                                     onChange={(e) => {
@@ -527,6 +548,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                             rule.additionalProperties && (
                               <div className="grid grid-cols-[1fr_1fr_auto] items-center gap-2 pt-1">
                                 <input
+                                  id={`overlay-newkey-${safeRuleId}`}
+                                  name={`newKey${rule.path}`}
                                   type="text"
                                   placeholder="new key"
                                   value={newKeyDraft[rule.path]?.key ?? ""}
@@ -542,6 +565,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
                                   className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-mono"
                                 />
                                 <input
+                                  id={`overlay-newval-${safeRuleId}`}
+                                  name={`newVal${rule.path}`}
                                   type="text"
                                   placeholder="value"
                                   value={newKeyDraft[rule.path]?.val ?? ""}

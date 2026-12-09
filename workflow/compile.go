@@ -786,7 +786,7 @@ func (cw *CompiledWorkflow) RunMapWithOptions(ctx context.Context, input map[str
 			tplOut := map[string]any{
 				"format": rRes.Format,
 			}
-			if rRes.Rendered != "" {
+			if len(rRes.Parts) == 0 || rRes.Rendered != "" {
 				tplOut["rendered"] = rRes.Rendered
 			}
 			if len(rRes.Parts) > 0 {
@@ -861,7 +861,6 @@ func (cw *CompiledWorkflow) RunMapWithOptions(ctx context.Context, input map[str
 
 	var finalOutput map[string]any
 	if cw.hasOutput {
-		var finalProv map[string]engine.Provenance
 		outEnv := expr.Env{
 			Input:  input,
 			Params: cw.paramDoc,
@@ -872,7 +871,6 @@ func (cw *CompiledWorkflow) RunMapWithOptions(ctx context.Context, input map[str
 				if len(provs) == 0 {
 					return
 				}
-				finalProv = mergeProvenance(finalProv, provs)
 				workflowProv = mergeProvenance(workflowProv, provs)
 			},
 		}
@@ -973,7 +971,7 @@ func evalTmpl(
 		if err != nil {
 			return nil, nil, err
 		}
-		return val, nil, nil
+		return deepCloneAny(val), nil, nil
 
 	case tmplObject:
 		out := make(map[string]any, len(tmpl.fields))

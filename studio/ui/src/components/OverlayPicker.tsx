@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { OverlayItem, Scope } from "../types/api";
 import { formatScope } from "./ScopeEditor";
 
@@ -12,6 +13,7 @@ export function OverlayPicker({
   selectedOverlays,
   onToggle,
 }: OverlayPickerProps) {
+  const idPrefix = useId();
   return (
     <div>
       <div className="mb-2 text-xs font-semibold text-slate-600">
@@ -21,12 +23,14 @@ export function OverlayPicker({
         <p className="text-xs text-slate-500">No overlays loaded in workspace.</p>
       ) : (
         <div className="flex flex-col gap-1.5">
-          {overlays.map((o) => (
+          {overlays.map((o, idx) => (
             <label
               key={o.key}
               className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs"
             >
               <input
+                id={`${idPrefix}-overlay-${idx}`}
+                name="overlayKeys"
                 type="checkbox"
                 checked={selectedOverlays.includes(o.key)}
                 onChange={() => onToggle(o.key, o.scope)}

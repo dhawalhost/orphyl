@@ -134,6 +134,8 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
             Kind @ Version
           </span>
           <select
+            id="author-kind"
+            name="authorKind"
             value={kindKey}
             onChange={(e) => setKindKey(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
@@ -154,6 +156,8 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
             Definition ID
           </span>
           <input
+            id="author-id"
+            name="authorId"
             type="text"
             value={defID}
             onChange={(e) => setDefID(e.target.value)}
@@ -167,6 +171,8 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
             Snapshot Version
           </span>
           <input
+            id="author-version"
+            name="authorVersion"
             type="text"
             value={version}
             onChange={(e) => setVersion(e.target.value)}
@@ -177,6 +183,8 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
 
         <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 cursor-pointer">
           <input
+            id="author-raw-mode"
+            name="authorRawMode"
             type="checkbox"
             checked={rawMode}
             onChange={(e) => {
@@ -269,6 +277,8 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
             <p className="text-xs text-slate-500">No Kinds registered.</p>
           ) : rawMode ? (
             <textarea
+              id="author-spec-json"
+              name="authorSpecJson"
               rows={18}
               value={rawText}
               onChange={(e) => {

@@ -117,6 +117,8 @@ export function ResolveView({ workspace }: ResolveViewProps) {
             Root Definition
           </span>
           <select
+            id="resolve-root"
+            name="resolveRoot"
             value={root}
             onChange={(e) => setRoot(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
@@ -157,7 +159,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
-            {workspace.overlays.map((o) => {
+            {workspace.overlays.map((o, idx) => {
               const targetStr = `${o.target.kind}/${o.target.id}@${o.target.version}`;
               const scopeSummary = formatScope(o.scope);
               const orderIdx = selectedOverlays.indexOf(o.key);
@@ -167,6 +169,8 @@ export function ResolveView({ workspace }: ResolveViewProps) {
                   className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-2.5 hover:bg-slate-100/70"
                 >
                   <input
+                    id={`resolve-overlay-${idx}`}
+                    name="resolveOverlayKeys"
                     type="checkbox"
                     checked={orderIdx >= 0}
                     onChange={() => toggleOverlay(o.key, o.scope)}
@@ -222,6 +226,8 @@ export function ResolveView({ workspace }: ResolveViewProps) {
               Inspecting Node
             </span>
             <select
+              id="resolve-inspect-node"
+              name="inspectNode"
               value={selectedNode}
               onChange={(e) => setSelectedNode(e.target.value)}
               className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-mono"
