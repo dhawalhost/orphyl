@@ -102,7 +102,7 @@ func (r *Runner) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	if r == nil {
 		return nil, newError(CodeTransformInvalid, nodeRef.String(), "", "runner cannot be nil")
 	}
-	spec, paramDoc, paramProv, err := r.loadAndValidatePipeline(graph, nodeRef)
+	spec, paramDoc, paramProv, exprCache, err := r.loadAndValidatePipeline(graph, nodeRef)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (r *Runner) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	}
 
 	for i, s := range spec.Steps {
-		cs, err := compileStep(artifact, fmt.Sprintf("/spec/steps/%d", i), s, paramDoc, paramProv)
+		cs, err := compileStep(artifact, fmt.Sprintf("/spec/steps/%d", i), s, paramDoc, paramProv, exprCache)
 		if err != nil {
 			return nil, err
 		}
@@ -133,7 +133,7 @@ func (r *Runner) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	return cp, nil
 }
 
-func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[string]engine.Provenance) (compiledStep, error) {
+func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[string]engine.Provenance, exprCache map[string]*expr.Program) (compiledStep, error) {
 	cs := compiledStep{
 		id:            s.ID,
 		op:            s.Op,
@@ -145,7 +145,7 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 	}
 
 	if s.When != "" {
-		prog, err := expr.Parse(s.When)
+		prog, err := lookupOrParseExpr(s.When, exprCache)
 		if err != nil {
 			return compiledStep{}, err
 		}
@@ -196,7 +196,7 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 			cs.paramVal = val
 			cs.paramProv = prov
 		} else if s.Expr != "" {
-			prog, err := expr.Parse(s.Expr)
+			prog, err := lookupOrParseExpr(s.Expr, exprCache)
 			if err != nil {
 				return compiledStep{}, err
 			}
@@ -204,7 +204,7 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 		}
 
 	case OpProject:
-		ct, err := compileTemplate(artifact, prefix+"/template", s.Template, paramDoc, paramProv)
+		ct, err := compileTemplate(artifact, prefix+"/template", s.Template, paramDoc, paramProv, exprCache)
 		if err != nil {
 			return compiledStep{}, err
 		}
@@ -212,20 +212,20 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 
 	case OpMapArray:
 		if s.Filter != "" {
-			prog, err := expr.Parse(s.Filter)
+			prog, err := lookupOrParseExpr(s.Filter, exprCache)
 			if err != nil {
 				return compiledStep{}, err
 			}
 			cs.filterProg = prog
 		}
 		if s.ItemExpr != "" {
-			prog, err := expr.Parse(s.ItemExpr)
+			prog, err := lookupOrParseExpr(s.ItemExpr, exprCache)
 			if err != nil {
 				return compiledStep{}, err
 			}
 			cs.itemExprProg = prog
 		} else {
-			ct, err := compileTemplate(artifact, prefix+"/itemTemplate", s.ItemTemplate, paramDoc, paramProv)
+			ct, err := compileTemplate(artifact, prefix+"/itemTemplate", s.ItemTemplate, paramDoc, paramProv, exprCache)
 			if err != nil {
 				return compiledStep{}, err
 			}
@@ -237,7 +237,7 @@ func compileStep(artifact, prefix string, s Step, paramDoc any, paramProv map[st
 	return cs, nil
 }
 
-func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramProv map[string]engine.Provenance) (compiledTemplate, error) {
+func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramProv map[string]engine.Provenance, exprCache map[string]*expr.Program) (compiledTemplate, error) {
 	switch tv := val.(type) {
 	case map[string]any:
 		if exprRaw, hasExpr := tv["$expr"]; hasExpr {
@@ -245,7 +245,7 @@ func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramPr
 			if !ok {
 				return compiledTemplate{}, newError(CodeTransformInvalid, artifact, pathPrefix+"/$expr", "$expr value must be a string")
 			}
-			prog, err := expr.Parse(src)
+			prog, err := lookupOrParseExpr(src, exprCache)
 			if err != nil {
 				return compiledTemplate{}, err
 			}
@@ -281,7 +281,7 @@ func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramPr
 
 		fields := make([]compiledTemplateField, 0, len(keys))
 		for _, k := range keys {
-			sub, err := compileTemplate(artifact, engine.JoinPointer(pathPrefix, k), tv[k], paramDoc, paramProv)
+			sub, err := compileTemplate(artifact, engine.JoinPointer(pathPrefix, k), tv[k], paramDoc, paramProv, exprCache)
 			if err != nil {
 				return compiledTemplate{}, err
 			}
@@ -296,7 +296,7 @@ func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramPr
 	case []any:
 		elems := make([]compiledTemplate, len(tv))
 		for i, item := range tv {
-			sub, err := compileTemplate(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), item, paramDoc, paramProv)
+			sub, err := compileTemplate(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), item, paramDoc, paramProv, exprCache)
 			if err != nil {
 				return compiledTemplate{}, err
 			}
@@ -315,6 +315,15 @@ func compileTemplate(artifact, pathPrefix string, val any, paramDoc any, paramPr
 			staticVal: val,
 		}, nil
 	}
+}
+
+func lookupOrParseExpr(src string, cache map[string]*expr.Program) (*expr.Program, error) {
+	if cache != nil {
+		if prog, ok := cache[src]; ok {
+			return prog, nil
+		}
+	}
+	return expr.Parse(src)
 }
 
 func resolveStaticParam(artifact, errPath, ptr string, paramDoc any, paramProv map[string]engine.Provenance) (any, map[string]engine.Provenance, error) {

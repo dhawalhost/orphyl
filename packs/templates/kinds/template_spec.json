@@ -1,0 +1,61 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "template_spec",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "properties": {
+        "parameters": {
+          "type": "object",
+          "required": ["kind", "id", "version"],
+          "properties": {
+            "kind": { "const": "template_vars" },
+            "id": { "type": "string" },
+            "version": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "format": {
+          "type": "string",
+          "enum": ["plain", "html", "markdown", "json", "url"]
+        },
+        "slots": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1
+        },
+        "parts": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "type": "string" }
+        }
+      },
+      "anyOf": [
+        { "required": ["body"] },
+        { "required": ["parts"] }
+      ],
+      "additionalProperties": false
+    },
+    "references": [
+      {
+        "path": "/parameters",
+        "target_kind": "template_vars",
+        "required": false
+      }
+    ],
+    "overrides": [
+      {
+        "path": "/slots",
+        "operation": "map-entry-add-or-replace",
+        "additionalProperties": true
+      }
+    ]
+  }
+}

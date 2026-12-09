@@ -244,3 +244,39 @@ func TestTransformPackagePurityAndBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestTemplatePackagePurityAndBoundaries(t *testing.T) {
+	pkgs := listPackages(t, "./template/...")
+	if len(pkgs) == 0 {
+		t.Fatal("expected at least one package under ./template/...")
+	}
+
+	forbiddenPurity := []string{
+		"os",
+		"net",
+		"time",
+		"math/rand",
+		"crypto/rand",
+	}
+
+	for _, pkg := range pkgs {
+		for _, imp := range allImports(pkg) {
+			if isStdlib(imp) || isWithinPrefix(imp, modulePath+"/engine") || isWithinPrefix(imp, modulePath+"/expr") || isWithinPrefix(imp, modulePath+"/template") {
+				continue
+			}
+			if isWithinPrefix(imp, modulePath) {
+				t.Errorf("Layer 2 boundary violation: %s imports forbidden internal package %q (only %s/engine/*, %s/expr/*, and %s/template/* are permitted)", pkg.ImportPath, imp, modulePath, modulePath, modulePath)
+			} else {
+				t.Errorf("Template dependency violation: %s imports unapproved third-party package %q", pkg.ImportPath, imp)
+			}
+		}
+
+		for _, imp := range pkg.Imports {
+			for _, forbidden := range forbiddenPurity {
+				if isWithinPrefix(imp, forbidden) {
+					t.Errorf("Template purity violation: %s imports forbidden I/O/clock/randomness package %q in production code", pkg.ImportPath, imp)
+				}
+			}
+		}
+	}
+}

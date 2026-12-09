@@ -12,6 +12,7 @@ Import the core and platform packages:
 - `github.com/dhawalhost/orphyl/migrate` — optional explicit Kind-version migration runner (`ValidateMigration`, `Run`, `LoadFile`, `WriteResult`).
 - `github.com/dhawalhost/orphyl/decision` — pure Layer 2 Decision Engine (`RegisterDefaultKinds`, `DecisionTableKind`, `Validate`, `Evaluate`, `Compile`).
 - `github.com/dhawalhost/orphyl/transform` — pure Layer 2 Data Transformation Engine (`RegisterDefaultKinds`, `PipelineKind`, `Validate`, `Execute`, `Compile`).
+- `github.com/dhawalhost/orphyl/template` — pure Layer 2 Template Engine (`RegisterDefaultKinds`, `TemplateKind`, `Validate`, `Render`, `Compile`).
 - `github.com/dhawalhost/orphyl/studio` — optional HTTP API and embedded React + TypeScript + Tailwind Web UI (`NewServer`, `NewServerFromPack`, `Handler()`).
 
 > If your host app loads Kinds, Definitions, or Overlays from a database or embedded assets instead of disk, construct `engine.NewKindRegistry()` and `engine.NewDefinitionStore(reg)` directly and skip `pack.LoadDir`.
@@ -152,6 +153,20 @@ res, err := compiled.ExecuteMap(map[string]any{
 // res.Trace records per-step applied/skipped outcomes and item counts.
 ```
 
+### Versioned Templates (`template/` + `expr/`)
+
+```go
+// Pre-compile a resolved template_spec once for low-latency deterministic Go map rendering:
+compiled, err := template.Compile(resolved)
+res, err := compiled.RenderMap(map[string]any{
+	"orderId":      "ord-100",
+	"customerName": "Alice <Admin>",
+	"items":        []any{map[string]any{"sku": "gpu-1", "qty": 2, "unitPrice": 100}},
+})
+// res.Rendered / res.Parts hold format-escaped output (plain, markdown, html, json, url);
+// res.SlotProvenance and res.ParameterProvenance track slot & parameter origins.
+```
+
 ---
 
 ## 2. CLI Reference (`cmd/orphyl`)
@@ -281,7 +296,7 @@ go run ./cmd/orphyl migrate \
 ---
 
 ### `studio`
-Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`). End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
+Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`, `/api/v1/decisions/evaluate`, `/api/v1/transforms/execute`, `/api/v1/templates/render`). End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
 
 ```bash
 # Start read-only-disk studio on http://127.0.0.1:8080
@@ -330,5 +345,27 @@ printf '{"order":{"id":"ord-777"},"customer":{"email":" DEV@Orphyl.IO "},"items"
   --root transform_pipeline/order_projection@1.0.0 \
   --scope region=eu \
   --overlay ./packs/transforms/overlays/eu_mapping.json \
+  --input -
+```
+
+---
+
+### `render`
+Resolves a `template_spec` Definition (including referenced parameter snapshots and optional explicit `--scope key=value` / `--tenant` / `--env` `--overlay` files) and renders `body` or multi-part `parts` deterministically against `--input` JSON (or stdin `-`)—returning the format-escaped rendered output plus `SlotProvenance` and `ParameterProvenance`. Pass `--validate-only` to verify template syntax, slots, and `param` pointers statically without runtime input.
+
+```bash
+# Base email template (Hello greeting, USD currency, HTML XSS escaping)
+printf '{"orderId":"ord-888","customerName":"Alice <Admin>","items":[{"sku":"gpu-1","qty":2,"unitPrice":100}]}' | go run ./cmd/orphyl render \
+  --pack ./packs/templates \
+  --root template_spec/order_confirmation@1.0.0 \
+  --input -
+
+# EU regional scope overlays (Guten Tag slot, EUR currency, 1.2 tax, promoBanner)
+printf '{"orderId":"ord-888","customerName":"Alice <Admin>","items":[{"sku":"gpu-1","qty":2,"unitPrice":100}]}' | go run ./cmd/orphyl render \
+  --pack ./packs/templates \
+  --root template_spec/order_confirmation@1.0.0 \
+  --scope region=eu \
+  --overlay ./packs/templates/overlays/eu_template_vars.json \
+  --overlay ./packs/templates/overlays/eu_slots.json \
   --input -
 ```

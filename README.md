@@ -19,6 +19,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Orphyl Studio UI & API** (`studio/` + `orphyl studio`): Optional local React + TypeScript + Tailwind Control Plane UI (embedded in the Go binary) and HTTP API built on Core for schema-driven Definition authoring, bounded Overlay building, interactive DAG/provenance/diff exploration, migration dry-runs, and decision evaluation.
 - **Decision Engine & Pure Expressions** (`decision/`, `expr/`, `packs/decisions/`, `orphyl evaluate`): Pure deterministic decision table evaluator (`first`, `unique`, `priority`, `collect` hit policies; 16 built-in operators including string/regex + `inputField` comparisons; `when.expr`; computed `{"$expr": "..."}` outputs; pre-compiled `CompiledTable`; extensible customer operators via `decision.Evaluator.RegisterOperator`) with condition traces linked to Orphyl parameter provenance.
 - **Data Transformation Engine** (`transform/`, `packs/transforms/`, `orphyl transform`): Pure declarative JSON-to-JSON mapping pipelines (`build` and `patch` modes; `copy`, `set`, `remove`, `project`, `map-array` operations; `when` / `filter` / `out(...)` chaining; `{"$expr"}` & `{"$param"}` template directives; pre-compiled `CompiledPipeline`; Studio `POST /api/v1/transforms/execute`) with per-step traces and parameter provenance.
+- **Template Engine** (`template/`, `packs/templates/`, `orphyl render`): Pure versioned text/Markdown/HTML/JSON/URL templates (`body` and multi-part `parts`; `{{@slot}}` & `slot()` copy overrides; `{{#if}}`/`{{#each}}` blocks; format-aware auto-escaping + raw `{{{...}}}`; pre-compiled `CompiledTemplate`; Studio `POST /api/v1/templates/render`) with slot and parameter provenance.
 
 ## Provisional v0 Design Decisions
 
@@ -90,6 +91,15 @@ printf '{"order":{"id":"ord-777"},"customer":{"email":" DEV@Orphyl.IO "},"items"
   --root transform_pipeline/order_projection@1.0.0 \
   --scope region=eu \
   --overlay ./packs/transforms/overlays/eu_mapping.json \
+  --input -
+
+# Render an HTML order confirmation template with EU vars + slot overlays
+printf '{"orderId":"ord-888","customerName":"Alice <Admin>","items":[{"sku":"gpu-1","qty":2,"unitPrice":100}]}' | go run ./cmd/orphyl render \
+  --pack ./packs/templates \
+  --root template_spec/order_confirmation@1.0.0 \
+  --scope region=eu \
+  --overlay ./packs/templates/overlays/eu_template_vars.json \
+  --overlay ./packs/templates/overlays/eu_slots.json \
   --input -
 
 # Launch Orphyl Studio (local HTTP API + schema-driven Web UI at http://127.0.0.1:8080)

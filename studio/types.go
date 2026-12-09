@@ -155,3 +155,12 @@ type TransformExecuteRequest struct {
 	InlineOverlays []engine.Overlay `json:"inlineOverlays,omitempty"`
 	Input          json.RawMessage  `json:"input"`
 }
+
+// TemplateRenderRequest renders a template spec inside ResolvedGraph against runtime JSON Input.
+type TemplateRenderRequest struct {
+	Root           string           `json:"root"`
+	Scope          engine.Scope     `json:"scope"`
+	OverlayKeys    []string         `json:"overlayKeys,omitempty"`
+	InlineOverlays []engine.Overlay `json:"inlineOverlays,omitempty"`
+	Input          json.RawMessage  `json:"input"`
+}

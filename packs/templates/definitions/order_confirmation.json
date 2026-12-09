@@ -1,0 +1,25 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "template_spec",
+  "metadata": {
+    "id": "order_confirmation",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "parameters": {
+      "kind": "template_vars",
+      "id": "default_vars",
+      "version": "1.0.0"
+    },
+    "format": "html",
+    "slots": {
+      "greeting": "Hello",
+      "footer": "Thank you for ordering with Orphyl."
+    },
+    "parts": {
+      "subject": "[{{ param('/brandName') }}] Order {{ input('/orderId') }} ({{ param('/currency') }})",
+      "body": "<p>{{@slot greeting}} {{ input('/customerName') }},</p>{{#if has_param('/labels/promoBanner')}}<div class=\"banner\">{{ param('/labels/promoBanner') }}</div>{{/if}}<ul>{{#each input('/items')}}<li>{{ upper(item('/sku')) }}: {{ round(item('/unitPrice') * item('/qty') * param('/taxMultiplier'), 2) }} {{ param('/currency') }}</li>{{#else}}<li>No items</li>{{/each}}</ul><p>{{@slot footer}} Support: {{ param('/labels/support') }}</p>"
+    }
+  }
+}

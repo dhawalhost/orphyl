@@ -1,7 +1,7 @@
 # Orphyl Platform & Capabilities Architecture
 
-> **Status: Modular Platform Vision (`expr/` Layer 1 + `decision/` & `transform/` Layer 2 + `packs/decisions/`, `packs/transforms/` Layer 1 + `studio/` Layer 3 v0 implemented).**  
-> **Layer 0 (Orphyl Core: `engine/`, `pack/`, `migrate/`)** remains strictly standalone and domain-agnostic (see [core-architecture.md](core-architecture.md)). **Orphyl Expressions (`expr/`)**, **Orphyl Decision Engine (`decision/`, `packs/decisions/`)**, **Orphyl Data Transformation Engine (`transform/`, `packs/transforms/`)**, and **Orphyl Studio (`studio/`, `orphyl studio`)** sit cleanly _on top of_ Core; remaining runtime modules are designed to be added modularly below (see [status.md](status.md)).
+> **Status: Modular Platform Vision (`expr/` Layer 1 + `decision/`, `transform/`, `template/` Layer 2 + `packs/decisions/`, `packs/transforms/`, `packs/templates/` Layer 1 + `studio/` Layer 3 v0 implemented).**  
+> **Layer 0 (Orphyl Core: `engine/`, `pack/`, `migrate/`)** remains strictly standalone and domain-agnostic (see [core-architecture.md](core-architecture.md)). **Orphyl Expressions (`expr/`)**, **Orphyl Decision Engine (`decision/`, `packs/decisions/`)**, **Orphyl Data Transformation Engine (`transform/`, `packs/transforms/`)**, **Orphyl Template Engine (`template/`, `packs/templates/`)**, and **Orphyl Studio (`studio/`, `orphyl studio`)** sit cleanly _on top of_ Core; remaining runtime modules are designed to be added modularly below (see [status.md](status.md)).
 
 ---
 
@@ -18,8 +18,9 @@ flowchart TB
     L2_UI["Dynamic UI Renderer"]
     L2_Rules["Rules / Decision Engine (Implemented: decision/)<br/>Hit policies, exact big.Rat & expr eval, CompiledTable, provenance traces"]
     L2_Transform["Data Transformation Engine (Implemented: transform/)<br/>Declarative build/patch pipelines, CompiledPipeline, provenance traces"]
+    L2_Template["Template Engine (Implemented: template/)<br/>Typed slots, expr blocks/escaping, CompiledTemplate, provenance traces"]
     L2_Workflow["Workflow / Logic Runner"]
-    L1["Layer 1 — Shared Expressions & Packs (expr/, packs/decisions/, packs/transforms/)<br/>Reusable Kinds, JSON Schemas, typed references, override policies"]
+    L1["Layer 1 — Shared Expressions & Packs (expr/, packs/decisions/, packs/transforms/, packs/templates/)<br/>Reusable Kinds, JSON Schemas, typed references, override policies"]
     L0["Layer 0 — Orphyl Core (Implemented v0: engine/, pack/)<br/>KindRegistry | DefinitionStore | BuildGraph | Overlay & Resolver | Provenance"]
 
     L3 -->|"manages & serves"| L1
@@ -27,10 +28,12 @@ flowchart TB
     L2_UI -->|"consumes resolved definitions"| L0
     L2_Rules -->|"consumes resolved definitions"| L0
     L2_Transform -->|"consumes resolved definitions"| L0
+    L2_Template -->|"consumes resolved definitions"| L0
     L2_Workflow -->|"consumes resolved definitions"| L0
     L2_UI -.->|"uses Kinds from"| L1
     L2_Rules -.->|"uses Kinds from"| L1
     L2_Transform -.->|"uses Kinds from"| L1
+    L2_Template -.->|"uses Kinds from"| L1
     L2_Workflow -.->|"uses Kinds from"| L1
     L1 -->|"registers into"| L0
 ```
@@ -47,7 +50,7 @@ Each capability splits cleanly between **what Core owns**, **what a Capability P
 | **Dynamic UI Engine** _(Planned)_                           | Versioned UI definition snapshots, tenant-customized visibility/labels/widths via safe overlays, provenance of UI overrides                                        | Conceptual UI Kinds (e.g., views, forms, field layouts, section groups) referencing data schemas                                   | Frontend/client component rendering, form state, user input validation & submission                                                                                                                                                                                      |
 | **Rules & Expression Engine (`expr/`)** _(Implemented)_        | Validated, versioned rule/expression graphs, `RegisterValidator` hooks (`expr.RegisterSpecValidators`), tenant parameter tuning | Domain Kinds with declarative `expr` validators and bindings                                                                         | Pure zero-dependency AST parser & evaluator (`expr/`): `big.Rat` math, `input`/`param`/`spec`/`item`/`out` pointers, RE2 regex, custom `expr.Func`s                                                                                                                                      |
 | **Decision Engine (`decision/`)** _(v0 Implemented)_        | Exact-versioned decision definitions, structural schema checks, per-tenant threshold/policy overrides with provenance                                              | `packs/decisions/` (`threshold_profile`, `decision_table`) — or packless via `decision.RegisterDefaultKinds` / `DecisionTableKind` | `decision.Evaluate` / `CompiledTable`: pure deterministic evaluation (`first`, `unique`, `priority`, `collect`), 16 built-in + custom operators, `when.expr`, computed `{"$expr"}` outputs, and provenance traces                                                                   |
-| **Template Engine** _(Planned)_                             | Versioned template definitions and typed parameter references, safe tenant overrides on allowed template variables/slots                                           | Conceptual document/payload/prompt template Kinds and parameter schemas                                                            | Template rendering/interpolation, escaping, output formatting                                                                                                                                                                                                            |
+| **Template Engine (`template/`)** _(Implemented)_        | Versioned template definitions, `parameters` typed refs, safe tenant overrides on allowed copy `/slots` (`map-entry-add-or-replace`), provenance | `packs/templates/` (`template_vars`, `template_spec`) — or packless via `template.RegisterDefaultKinds` / `TemplateKind` | `template.Render` / `CompiledTemplate`: `body` & multi-part `parts`, `plain`/`markdown`/`html`/`json`/`url` auto-escaping, raw `{{{...}}}`, `{{@slot}}` & `slot()`, `{{#if}}`/`{{#each}}` blocks, custom `Renderer.RegisterFunc`, and slot + param provenance |
 | **Data Transformation Engine (`transform/`)** _(Implemented)_ | Validated mapping pipelines, `parameters` typed references, keyed-array step overrides (`array-entry-upsert` by `id`), parameter provenance                        | `packs/transforms/` (`mapping_config`, `transform_pipeline`) — or packless via `transform.RegisterDefaultKinds` / `PipelineKind` | `transform.Execute` / `CompiledPipeline`: pure deterministic `build`/`patch` execution (`copy`, `set`, `remove`, `project`, `map-array`), `when`/`filter`/`$expr`/`$param`, step chaining (`out()`), custom `Runner.RegisterFunc`, and step + provenance traces                  |
 | **Workflow / Logic Engine** _(Planned)_                     | Static step/transition DAG validation, typed references between steps/policies, tenant-level step parameter overrides                                              | Conceptual workflow, step, retry-policy, and trigger Kinds                                                                         | Stateful execution, scheduling, retries, timers, external side effects, persistence of run state                                                                                                                                                                         |
 | **Registry & Control Plane (`studio/`)** _(v0 Implemented)_ | Canonical hashes, structured errors, deterministic graph/resolution/diff/migration outputs                                                                         | Governance/metadata conventions if needed                                                                                          | `studio/` + `orphyl studio`: local Go HTTP API + React/TypeScript/Tailwind Web UI (`studio/ui/` built into `studio/web/dist/` and embedded in the Go binary) for DAG inspection, Definition authoring, bounded Overlay builder, provenance/diff, and explicit migrations |

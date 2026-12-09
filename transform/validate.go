@@ -41,7 +41,7 @@ func ValidateSpec(artifact string, spec PipelineSpec) error {
 
 // ValidateSpec checks structural validity of spec using r.
 func (r *Runner) ValidateSpec(artifact string, spec PipelineSpec) error {
-	_, err := r.validateSpecCollectParamPtrs(artifact, spec)
+	_, _, err := r.validateSpecCollectParamPtrs(artifact, spec)
 	return err
 }
 
@@ -64,54 +64,55 @@ func (r *Runner) Validate(graph engine.ResolvedGraph) error {
 
 // ValidateNode statically checks nodeRef inside graph using r.
 func (r *Runner) ValidateNode(graph engine.ResolvedGraph, nodeRef engine.Reference) error {
-	_, _, _, err := r.loadAndValidatePipeline(graph, nodeRef)
+	_, _, _, _, err := r.loadAndValidatePipeline(graph, nodeRef)
 	return err
 }
 
-func (r *Runner) validateSpecCollectParamPtrs(artifact string, spec PipelineSpec) ([]string, error) {
+func (r *Runner) validateSpecCollectParamPtrs(artifact string, spec PipelineSpec) ([]string, map[string]*expr.Program, error) {
 	if r == nil {
-		return nil, newError(CodeTransformInvalid, artifact, "", "runner cannot be nil")
+		return nil, nil, newError(CodeTransformInvalid, artifact, "", "runner cannot be nil")
 	}
 	switch spec.Mode {
 	case "", ModeBuild, ModePatch:
 	default:
-		return nil, newError(CodeTransformInvalid, artifact, "/spec/mode", fmt.Sprintf("unsupported transform mode %q", spec.Mode))
+		return nil, nil, newError(CodeTransformInvalid, artifact, "/spec/mode", fmt.Sprintf("unsupported transform mode %q", spec.Mode))
 	}
 
 	if spec.Parameters != nil {
 		if err := spec.Parameters.Validate(artifact, "/spec/parameters"); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	if len(spec.Steps) == 0 {
-		return nil, newError(CodeTransformInvalid, artifact, "/spec/steps", "transform pipeline steps cannot be empty")
+		return nil, nil, newError(CodeTransformInvalid, artifact, "/spec/steps", "transform pipeline steps cannot be empty")
 	}
 
 	hasParam := spec.Parameters != nil
 	seenIDs := make(map[string]bool, len(spec.Steps))
+	exprCache := make(map[string]*expr.Program)
 	var paramPtrs []string
 
 	for i, s := range spec.Steps {
 		prefix := fmt.Sprintf("/spec/steps/%d", i)
 		if strings.TrimSpace(s.ID) == "" {
-			return nil, newError(CodeTransformInvalid, artifact, prefix+"/id", "step id is required")
+			return nil, nil, newError(CodeTransformInvalid, artifact, prefix+"/id", "step id is required")
 		}
 		if seenIDs[s.ID] {
-			return nil, newError(CodeTransformInvalid, artifact, prefix+"/id", fmt.Sprintf("duplicate step id %q", s.ID))
+			return nil, nil, newError(CodeTransformInvalid, artifact, prefix+"/id", fmt.Sprintf("duplicate step id %q", s.ID))
 		}
 		seenIDs[s.ID] = true
 
-		if err := r.validateStep(artifact, prefix, s, hasParam, &paramPtrs); err != nil {
-			return nil, err
+		if err := r.validateStep(artifact, prefix, s, hasParam, exprCache, &paramPtrs); err != nil {
+			return nil, nil, err
 		}
 	}
-	return paramPtrs, nil
+	return paramPtrs, exprCache, nil
 }
 
-func (r *Runner) validateStep(artifact, prefix string, s Step, hasParam bool, paramPtrs *[]string) error {
+func (r *Runner) validateStep(artifact, prefix string, s Step, hasParam bool, exprCache map[string]*expr.Program, paramPtrs *[]string) error {
 	var guarded map[string]bool
 	if s.When != "" {
-		whenOpt, err := parseAndCollectExpr(artifact, prefix+"/when", s.When, hasParam, nil, paramPtrs)
+		whenOpt, err := parseAndCollectExpr(artifact, prefix+"/when", s.When, hasParam, nil, exprCache, paramPtrs)
 		if err != nil {
 			return err
 		}
@@ -185,7 +186,7 @@ func (r *Runner) validateStep(artifact, prefix string, s Step, hasParam bool, pa
 			*paramPtrs = append(*paramPtrs, s.Param)
 		}
 		if s.Expr != "" {
-			if _, err := parseAndCollectExpr(artifact, prefix+"/expr", s.Expr, hasParam, guarded, paramPtrs); err != nil {
+			if _, err := parseAndCollectExpr(artifact, prefix+"/expr", s.Expr, hasParam, guarded, exprCache, paramPtrs); err != nil {
 				return err
 			}
 		}
@@ -215,7 +216,7 @@ func (r *Runner) validateStep(artifact, prefix string, s Step, hasParam bool, pa
 		if s.Source != "" || s.From != "" || hasValue || s.Param != "" || s.Expr != "" || hasDefault || s.Required || s.OmitIfNull || s.OmitIfMissing || s.Filter != "" || s.ItemExpr != "" || s.ItemTemplate != nil {
 			return newError(CodeTransformInvalid, artifact, prefix, "project step contains unsupported fields for op \"project\"")
 		}
-		return validateTemplateNode(artifact, prefix+"/template", s.Template, hasParam, guarded, paramPtrs)
+		return validateTemplateNode(artifact, prefix+"/template", s.Template, hasParam, guarded, exprCache, paramPtrs)
 
 	case OpMapArray:
 		if err := validateNonRootPointer(artifact, prefix+"/from", s.From); err != nil {
@@ -231,7 +232,7 @@ func (r *Runner) validateStep(artifact, prefix string, s Step, hasParam bool, pa
 			return newError(CodeTransformInvalid, artifact, prefix, "map-array step contains unsupported fields for op \"map-array\"")
 		}
 		if s.Filter != "" {
-			filterOpt, err := parseAndCollectExpr(artifact, prefix+"/filter", s.Filter, hasParam, guarded, paramPtrs)
+			filterOpt, err := parseAndCollectExpr(artifact, prefix+"/filter", s.Filter, hasParam, guarded, exprCache, paramPtrs)
 			if err != nil {
 				return err
 			}
@@ -250,17 +251,17 @@ func (r *Runner) validateStep(artifact, prefix string, s Step, hasParam bool, pa
 			return newError(CodeTransformInvalid, artifact, prefix, "map-array step must specify exactly one of itemExpr or itemTemplate")
 		}
 		if hasItemExpr {
-			_, err := parseAndCollectExpr(artifact, prefix+"/itemExpr", s.ItemExpr, hasParam, guarded, paramPtrs)
+			_, err := parseAndCollectExpr(artifact, prefix+"/itemExpr", s.ItemExpr, hasParam, guarded, exprCache, paramPtrs)
 			return err
 		}
-		return validateTemplateNode(artifact, prefix+"/itemTemplate", s.ItemTemplate, hasParam, guarded, paramPtrs)
+		return validateTemplateNode(artifact, prefix+"/itemTemplate", s.ItemTemplate, hasParam, guarded, exprCache, paramPtrs)
 
 	default:
 		return newError(CodeTransformUnsupportedOp, artifact, prefix+"/op", fmt.Sprintf("unsupported transform op %q", s.Op))
 	}
 }
 
-func validateTemplateNode(artifact, pathPrefix string, val any, hasParam bool, guarded map[string]bool, paramPtrs *[]string) error {
+func validateTemplateNode(artifact, pathPrefix string, val any, hasParam bool, guarded map[string]bool, exprCache map[string]*expr.Program, paramPtrs *[]string) error {
 	switch tv := val.(type) {
 	case map[string]any:
 		if exprRaw, hasExpr := tv["$expr"]; hasExpr {
@@ -271,7 +272,7 @@ func validateTemplateNode(artifact, pathPrefix string, val any, hasParam bool, g
 			if !ok || strings.TrimSpace(src) == "" {
 				return newError(CodeTransformInvalid, artifact, pathPrefix+"/$expr", "$expr value must be a non-empty string expression")
 			}
-			_, err := parseAndCollectExpr(artifact, pathPrefix+"/$expr", src, hasParam, guarded, paramPtrs)
+			_, err := parseAndCollectExpr(artifact, pathPrefix+"/$expr", src, hasParam, guarded, exprCache, paramPtrs)
 			return err
 		}
 		if paramRaw, hasP := tv["$param"]; hasP {
@@ -297,14 +298,14 @@ func validateTemplateNode(artifact, pathPrefix string, val any, hasParam bool, g
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			if err := validateTemplateNode(artifact, engine.JoinPointer(pathPrefix, k), tv[k], hasParam, guarded, paramPtrs); err != nil {
+			if err := validateTemplateNode(artifact, engine.JoinPointer(pathPrefix, k), tv[k], hasParam, guarded, exprCache, paramPtrs); err != nil {
 				return err
 			}
 		}
 
 	case []any:
 		for i, sub := range tv {
-			if err := validateTemplateNode(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), sub, hasParam, guarded, paramPtrs); err != nil {
+			if err := validateTemplateNode(artifact, fmt.Sprintf("%s/%d", pathPrefix, i), sub, hasParam, guarded, exprCache, paramPtrs); err != nil {
 				return err
 			}
 		}
@@ -312,14 +313,21 @@ func validateTemplateNode(artifact, pathPrefix string, val any, hasParam bool, g
 	return nil
 }
 
-func parseAndCollectExpr(artifact, errPath, src string, hasParams bool, guarded map[string]bool, paramPtrs *[]string) ([]string, error) {
-	prog, err := expr.Parse(src)
-	if err != nil {
-		var engErr *engine.Error
-		if errors.As(err, &engErr) {
-			return nil, newError(engErr.Code, artifact, errPath, engErr.Message)
+func parseAndCollectExpr(artifact, errPath, src string, hasParams bool, guarded map[string]bool, exprCache map[string]*expr.Program, paramPtrs *[]string) ([]string, error) {
+	prog, ok := exprCache[src]
+	if !ok {
+		var err error
+		prog, err = expr.Parse(src)
+		if err != nil {
+			var engErr *engine.Error
+			if errors.As(err, &engErr) {
+				return nil, newError(engErr.Code, artifact, errPath, engErr.Message)
+			}
+			return nil, wrapError(CodeTransformInvalid, artifact, errPath, "invalid expression", err)
 		}
-		return nil, wrapError(CodeTransformInvalid, artifact, errPath, "invalid expression", err)
+		if exprCache != nil {
+			exprCache[src] = prog
+		}
 	}
 	for _, ptr := range prog.ParamPointers() {
 		if !hasParams {
@@ -356,33 +364,33 @@ func validateNonRootPointer(artifact, errPath, ptr string) error {
 	return nil
 }
 
-func (r *Runner) loadAndValidatePipeline(graph engine.ResolvedGraph, nodeRef engine.Reference) (PipelineSpec, any, map[string]engine.Provenance, error) {
+func (r *Runner) loadAndValidatePipeline(graph engine.ResolvedGraph, nodeRef engine.Reference) (PipelineSpec, any, map[string]engine.Provenance, map[string]*expr.Program, error) {
 	artifact := nodeRef.String()
 	node, ok := graph.Definitions[artifact]
 	if !ok {
-		return PipelineSpec{}, nil, nil, newError(engine.CodeDefNotFound, artifact, "", fmt.Sprintf("transform pipeline definition %s not found in resolved graph", artifact))
+		return PipelineSpec{}, nil, nil, nil, newError(engine.CodeDefNotFound, artifact, "", fmt.Sprintf("transform pipeline definition %s not found in resolved graph", artifact))
 	}
 	spec, err := DecodePipelineSpec(artifact, node.Definition.Spec)
 	if err != nil {
-		return PipelineSpec{}, nil, nil, err
+		return PipelineSpec{}, nil, nil, nil, err
 	}
-	paramPtrs, err := r.validateSpecCollectParamPtrs(artifact, spec)
+	paramPtrs, exprCache, err := r.validateSpecCollectParamPtrs(artifact, spec)
 	if err != nil {
-		return PipelineSpec{}, nil, nil, err
+		return PipelineSpec{}, nil, nil, nil, err
 	}
 
 	if spec.Parameters == nil {
-		return spec, nil, nil, nil
+		return spec, nil, nil, exprCache, nil
 	}
 
 	paramKey := spec.Parameters.String()
 	paramNode, ok := graph.Definitions[paramKey]
 	if !ok {
-		return PipelineSpec{}, nil, nil, newError(CodeTransformParamNotFound, artifact, "/spec/parameters", fmt.Sprintf("referenced parameter definition %s not found in resolved graph", paramKey))
+		return PipelineSpec{}, nil, nil, nil, newError(CodeTransformParamNotFound, artifact, "/spec/parameters", fmt.Sprintf("referenced parameter definition %s not found in resolved graph", paramKey))
 	}
 	paramDoc, err := engine.DecodeJSON(paramNode.Definition.Spec)
 	if err != nil {
-		return PipelineSpec{}, nil, nil, wrapError(CodeTransformInvalid, paramKey, "/spec", "failed to decode referenced parameter spec", err)
+		return PipelineSpec{}, nil, nil, nil, wrapError(CodeTransformInvalid, paramKey, "/spec", "failed to decode referenced parameter spec", err)
 	}
 
 	seenPtr := make(map[string]bool, len(paramPtrs))
@@ -392,11 +400,11 @@ func (r *Runner) loadAndValidatePipeline(graph engine.ResolvedGraph, nodeRef eng
 		}
 		seenPtr[ptr] = true
 		if _, found, err := engine.GetAtPointer(paramDoc, ptr); err != nil {
-			return PipelineSpec{}, nil, nil, wrapError(CodeTransformInvalid, paramKey, "/spec"+ptr, "invalid parameter pointer", err)
+			return PipelineSpec{}, nil, nil, nil, wrapError(CodeTransformInvalid, paramKey, "/spec"+ptr, "invalid parameter pointer", err)
 		} else if !found {
-			return PipelineSpec{}, nil, nil, newError(CodeTransformParamNotFound, paramKey, "/spec"+ptr, fmt.Sprintf("parameter path %q not found in %s", ptr, paramKey))
+			return PipelineSpec{}, nil, nil, nil, newError(CodeTransformParamNotFound, paramKey, "/spec"+ptr, fmt.Sprintf("parameter path %q not found in %s", ptr, paramKey))
 		}
 	}
 
-	return spec, paramDoc, paramNode.Provenance, nil
+	return spec, paramDoc, paramNode.Provenance, exprCache, nil
 }

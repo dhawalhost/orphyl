@@ -64,3 +64,4 @@ jobs:
           ./orphyl validate --pack ./packs/traffic_routing
           ./orphyl validate --pack ./packs/decisions
           ./orphyl validate --pack ./packs/transforms
+          ./orphyl validate --pack ./packs/templates

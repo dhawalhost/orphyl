@@ -17,6 +17,7 @@ import (
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/studio"
+	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
 )
 
@@ -514,5 +515,76 @@ func TestTransformExecuteEndpoint(t *testing.T) {
 	})
 	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), transform.CodeTransformInvalid) {
 		t.Fatalf("expected TRANSFORM_INVALID on non-object input, got %d %s", badRec.Code, badRec.Body.String())
+	}
+}
+
+func TestTemplateRenderEndpoint(t *testing.T) {
+	srv, err := studio.NewServerFromPack("../packs/templates", studio.Options{})
+	if err != nil {
+		t.Fatalf("NewServerFromPack templates: %v", err)
+	}
+	h := srv.Handler()
+
+	sampleInput := json.RawMessage(`{
+		"orderId": "ord-303",
+		"customerName": "Alice <script>alert(1)</script>",
+		"items": [
+			{"sku": "gpu-1", "qty": 2, "unitPrice": 100}
+		]
+	}`)
+
+	// Base render (USD, 1.08 tax, HTML XSS escaping, no promoBanner)
+	baseRec := doJSON(t, h, http.MethodPost, "/api/v1/templates/render", studio.TemplateRenderRequest{
+		Root:  "template_spec/order_confirmation@1.0.0",
+		Input: sampleInput,
+	})
+	if baseRec.Code != http.StatusOK {
+		t.Fatalf("template base render failed: %d %s", baseRec.Code, baseRec.Body.String())
+	}
+	var baseRes template.Result
+	if err := json.Unmarshal(baseRec.Body.Bytes(), &baseRes); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(baseRes.Parts["subject"], "USD") {
+		t.Fatalf("expected USD in base subject, got %q", baseRes.Parts["subject"])
+	}
+	if strings.Contains(baseRes.Parts["body"], "<script>") || !strings.Contains(baseRes.Parts["body"], "&lt;script&gt;") {
+		t.Fatalf("expected HTML-escaped customerName in body, got %q", baseRes.Parts["body"])
+	}
+	if !strings.Contains(baseRes.Parts["body"], "Hello Alice") || strings.Contains(baseRes.Parts["body"], "promoBanner") {
+		t.Fatalf("unexpected base body: %q", baseRes.Parts["body"])
+	}
+
+	// EU overlays (EUR, 1.2 tax, Guten Tag slot, promoBanner param) -> both SlotProvenance and ParameterProvenance
+	euRec := doJSON(t, h, http.MethodPost, "/api/v1/templates/render", studio.TemplateRenderRequest{
+		Root:        "template_spec/order_confirmation@1.0.0",
+		Scope:       engine.Scope{"region": "eu"},
+		OverlayKeys: []string{"Overlay/eu-template-vars@1.0.0", "Overlay/eu-slots@1.0.0"},
+		Input:       sampleInput,
+	})
+	if euRec.Code != http.StatusOK {
+		t.Fatalf("template eu overlay render failed: %d %s", euRec.Code, euRec.Body.String())
+	}
+	var euRes template.Result
+	if err := json.Unmarshal(euRec.Body.Bytes(), &euRes); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(euRes.Parts["body"], "Guten Tag") || !strings.Contains(euRes.Parts["body"], "Free EU express shipping") || !strings.Contains(euRes.Parts["body"], "240 EUR") {
+		t.Fatalf("unexpected EU rendered body: %q", euRes.Parts["body"])
+	}
+	if euRes.SlotProvenance["/spec/slots/greeting"].Source != engine.ProvenanceSourceOverlay {
+		t.Fatalf("expected overlay slot provenance on /spec/slots/greeting, got %+v", euRes.SlotProvenance)
+	}
+	if euRes.ParameterProvenance["/spec/taxMultiplier"].Source != engine.ProvenanceSourceOverlay {
+		t.Fatalf("expected overlay param provenance on /spec/taxMultiplier, got %+v", euRes.ParameterProvenance)
+	}
+
+	// Non-object input rejected with 400 TEMPLATE_INVALID
+	badRec := doJSON(t, h, http.MethodPost, "/api/v1/templates/render", studio.TemplateRenderRequest{
+		Root:  "template_spec/order_confirmation@1.0.0",
+		Input: json.RawMessage(`["bad"]`),
+	})
+	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), template.CodeTemplateInvalid) {
+		t.Fatalf("expected TEMPLATE_INVALID on non-object input, got %d %s", badRec.Code, badRec.Body.String())
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/dhawalhost/orphyl/decision"
 	"github.com/dhawalhost/orphyl/engine"
 	"github.com/dhawalhost/orphyl/migrate"
+	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
 )
 
@@ -541,39 +542,35 @@ func (s *Server) handleMigrationRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDecisionEvaluate(w http.ResponseWriter, r *http.Request) {
-	var req DecisionEvaluateRequest
-	if err := decodeStrictBody(w, r, &req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-		return
-	}
-
-	root, err := engine.ParseReference(strings.TrimSpace(req.Root))
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	overlays, err := s.collectOverlays(req.OverlayKeys, req.InlineOverlays)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-
-	resolved, err := engine.NewResolver(s.registry, s.store).Resolve(root, req.Scope, overlays)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-
-	res, err := decision.Evaluate(resolved, req.Input)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, res)
+	s.handleGraphInputEndpoint(w, r, func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+		return decision.Evaluate(resolved, input)
+	})
 }
 
 func (s *Server) handleTransformExecute(w http.ResponseWriter, r *http.Request) {
-	var req TransformExecuteRequest
+	s.handleGraphInputEndpoint(w, r, func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+		return transform.Execute(resolved, input)
+	})
+}
+
+func (s *Server) handleTemplateRender(w http.ResponseWriter, r *http.Request) {
+	s.handleGraphInputEndpoint(w, r, func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+		return template.Render(resolved, input)
+	})
+}
+
+func (s *Server) handleGraphInputEndpoint(
+	w http.ResponseWriter,
+	r *http.Request,
+	execFn func(engine.ResolvedGraph, json.RawMessage) (any, error),
+) {
+	var req struct {
+		Root           string           `json:"root"`
+		Scope          engine.Scope     `json:"scope"`
+		OverlayKeys    []string         `json:"overlayKeys,omitempty"`
+		InlineOverlays []engine.Overlay `json:"inlineOverlays,omitempty"`
+		Input          json.RawMessage  `json:"input"`
+	}
 	if err := decodeStrictBody(w, r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -596,7 +593,7 @@ func (s *Server) handleTransformExecute(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	res, err := transform.Execute(resolved, req.Input)
+	res, err := execFn(resolved, req.Input)
 	if err != nil {
 		writeEngineError(w, err)
 		return

@@ -20,6 +20,7 @@ import (
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/pack"
 	"github.com/dhawalhost/orphyl/studio"
+	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
 )
 
@@ -59,6 +60,8 @@ func main() {
 		err = runEvaluate(args)
 	case "transform":
 		err = runTransform(args)
+	case "render":
+		err = runRender(args)
 	case "studio":
 		err = runStudio(args)
 	case "-h", "--help", "help":
@@ -86,6 +89,7 @@ Commands:
   migrate   --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]
   evaluate  --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   transform --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  render    --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   studio    --pack <dir> [--addr <host:port>] [--write]`)
 }
 
@@ -413,6 +417,19 @@ func runTransform(args []string) error {
 		transform.Validate,
 		func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
 			return transform.Execute(resolved, input)
+		},
+	)
+}
+
+func runRender(args []string) error {
+	return runGraphInputCommand(
+		"render",
+		"template spec reference (<kind>/<id>@<version>)",
+		"validate template syntax, slots, and param pointers without rendering input",
+		args,
+		template.Validate,
+		func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+			return template.Render(resolved, input)
 		},
 	)
 }

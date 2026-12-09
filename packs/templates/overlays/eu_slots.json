@@ -1,0 +1,23 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "eu-slots",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "template_spec",
+      "id": "order_confirmation",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "region": "eu"
+    },
+    "changes": {
+      "slots": {
+        "greeting": "Guten Tag"
+      }
+    }
+  }
+}
