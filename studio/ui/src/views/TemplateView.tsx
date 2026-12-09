@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, Copy, Eye, Code2, Play } from "lucide-react";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { OverlayPicker } from "../components/OverlayPicker";
@@ -117,9 +117,10 @@ function RenderedBlock({
 }
 
 export function TemplateView({ workspace }: TemplateViewProps) {
-  const matchingDefs = workspace.definitions.filter(isTemplateDefinition);
-  const candidates =
-    matchingDefs.length > 0 ? matchingDefs : workspace.definitions;
+  const candidates = useMemo(() => {
+    const matchingDefs = workspace.definitions.filter(isTemplateDefinition);
+    return matchingDefs.length > 0 ? matchingDefs : workspace.definitions;
+  }, [workspace.definitions]);
 
   const [root, setRoot] = useState(candidates[0]?.ref ?? "");
   const [scope, setScope] = useState<Scope>({});
@@ -135,22 +136,28 @@ export function TemplateView({ workspace }: TemplateViewProps) {
     }
   }, [candidates, root]);
 
-  function toggleOverlay(key: string, ovScope?: Scope) {
+  useEffect(() => {
+    const valid = new Set(workspace.overlays.map((o) => o.key));
     setSelectedOverlays((prev) => {
-      if (prev.includes(key)) {
-        return prev.filter((k) => k !== key);
-      }
-      if (ovScope) {
-        setScope((cur) => {
-          const next = { ...cur };
-          for (const [k, v] of Object.entries(ovScope)) {
-            if (!next[k] && v) next[k] = v;
-          }
-          return next;
-        });
-      }
-      return [...prev, key];
+      const next = prev.filter((k) => valid.has(k));
+      return next.length === prev.length ? prev : next;
     });
+  }, [workspace.overlays]);
+
+  function toggleOverlay(key: string, ovScope?: Scope) {
+    const alreadySelected = selectedOverlays.includes(key);
+    setSelectedOverlays((prev) =>
+      alreadySelected ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+    if (!alreadySelected && ovScope) {
+      setScope((cur) => {
+        const next = { ...cur };
+        for (const [k, v] of Object.entries(ovScope)) {
+          if (!next[k] && v) next[k] = v;
+        }
+        return next;
+      });
+    }
   }
 
   async function runRender() {

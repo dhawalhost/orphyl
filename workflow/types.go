@@ -53,6 +53,8 @@ const (
 )
 
 // ActionFunc is a host-registered handler invoked by "action" steps during live workflow execution.
+// Outputs referenced by downstream `out('/<step>/output/...')` expressions should return
+// JSON-compatible values (such as map[string]any, map[string]string, []any, []string, or scalars).
 type ActionFunc func(ctx context.Context, input map[string]any, params any) (any, error)
 
 // KindOptions configures WorkflowKind for packless or custom-pack Go integration.
@@ -162,12 +164,17 @@ func (e *Engine) RegisterFunc(name string, fn expr.Func) error {
 	return nil
 }
 
+func validateActionName(name string) bool {
+	trimmed := strings.TrimSpace(name)
+	return trimmed != "" && trimmed == name && !strings.ContainsAny(name, " \t\r\n/@()")
+}
+
 // RegisterAction registers a named host handler for "action" workflow steps.
 func (e *Engine) RegisterAction(name string, fn ActionFunc) error {
 	if e == nil {
 		return newError(CodeWorkflowInvalid, "", "/action", "workflow engine cannot be nil")
 	}
-	if strings.TrimSpace(name) == "" || strings.TrimSpace(name) != name || strings.ContainsAny(name, " \t\r\n/@()") {
+	if !validateActionName(name) {
 		return newError(CodeWorkflowInvalid, "", "/action", fmt.Sprintf("invalid action name %q", name))
 	}
 	if fn == nil {

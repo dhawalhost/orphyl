@@ -211,8 +211,8 @@ export function OverlayView({ workspace, onWorkspaceChanged }: OverlayViewProps)
               This Kind declares zero OverrideRules; overlays cannot customize it.
             </p>
           ) : (
-            kind.spec.overrides.map((rule) => {
-              const safeRuleId = rule.path.replace(/[^a-zA-Z0-9_-]/g, "_");
+            kind.spec.overrides.map((rule, ruleIdx) => {
+              const safeRuleId = `${ruleIdx}_${rule.path.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
               const tokens = parsePointer(rule.path);
               const baseVal = getAtTokens(defItem?.definition.spec ?? {}, tokens);
               const curVal = getAtTokens(changes, tokens);

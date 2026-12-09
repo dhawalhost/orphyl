@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Play, XCircle } from "lucide-react";
 import { ErrorBanner } from "../components/ErrorBanner";
 import { JsonCodeBox } from "../components/JsonCodeBox";
-import { ScopeEditor, formatScope } from "../components/ScopeEditor";
+import { OverlayPicker } from "../components/OverlayPicker";
+import { ProvenanceList } from "../components/ProvenanceList";
+import { ScopeEditor } from "../components/ScopeEditor";
 import { apiRequest } from "../lib/api";
 import type {
   DecisionEvaluateResponse,
@@ -27,9 +29,10 @@ export function isDecisionDefinition(d: DefinitionItem): boolean {
 }
 
 export function DecisionView({ workspace }: DecisionViewProps) {
-  const decisionDefs = workspace.definitions.filter(isDecisionDefinition);
-  const candidates =
-    decisionDefs.length > 0 ? decisionDefs : workspace.definitions;
+  const candidates = useMemo(() => {
+    const decisionDefs = workspace.definitions.filter(isDecisionDefinition);
+    return decisionDefs.length > 0 ? decisionDefs : workspace.definitions;
+  }, [workspace.definitions]);
 
   const [root, setRoot] = useState(candidates[0]?.ref ?? "");
   const [scope, setScope] = useState<Scope>({});
@@ -56,22 +59,28 @@ export function DecisionView({ workspace }: DecisionViewProps) {
     }
   }, [candidates, root]);
 
-  function toggleOverlay(key: string, ovScope?: Scope) {
+  useEffect(() => {
+    const valid = new Set(workspace.overlays.map((o) => o.key));
     setSelectedOverlays((prev) => {
-      if (prev.includes(key)) {
-        return prev.filter((k) => k !== key);
-      }
-      if (ovScope) {
-        setScope((cur) => {
-          const next = { ...cur };
-          for (const [k, v] of Object.entries(ovScope)) {
-            if (!next[k] && v) next[k] = v;
-          }
-          return next;
-        });
-      }
-      return [...prev, key];
+      const next = prev.filter((k) => valid.has(k));
+      return next.length === prev.length ? prev : next;
     });
+  }, [workspace.overlays]);
+
+  function toggleOverlay(key: string, ovScope?: Scope) {
+    const alreadySelected = selectedOverlays.includes(key);
+    setSelectedOverlays((prev) =>
+      alreadySelected ? prev.filter((k) => k !== key) : [...prev, key],
+    );
+    if (!alreadySelected && ovScope) {
+      setScope((cur) => {
+        const next = { ...cur };
+        for (const [k, v] of Object.entries(ovScope)) {
+          if (!next[k] && v) next[k] = v;
+        }
+        return next;
+      });
+    }
   }
 
   async function runEvaluate() {
@@ -107,10 +116,6 @@ export function DecisionView({ workspace }: DecisionViewProps) {
       setLoading(false);
     }
   }
-
-  const provEntries = Object.entries(result?.parameterProvenance ?? {}).sort(
-    ([a], [b]) => a.localeCompare(b),
-  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -174,39 +179,11 @@ export function DecisionView({ workspace }: DecisionViewProps) {
             onChange={(e) => setInputText(e.target.value)}
             className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs"
           />
-          <div>
-            <div className="mb-2 text-xs font-semibold text-slate-600">
-              Explicit Overlays in Workspace
-            </div>
-            {workspace.overlays.length === 0 ? (
-              <p className="text-xs text-slate-500">
-                No overlays loaded in workspace.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                {workspace.overlays.map((o, idx) => (
-                  <label
-                    key={o.key}
-                    className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs"
-                  >
-                    <input
-                      id={`decision-overlay-${idx}`}
-                      name="decisionOverlayKeys"
-                      type="checkbox"
-                      checked={selectedOverlays.includes(o.key)}
-                      onChange={() => toggleOverlay(o.key, o.scope)}
-                      className="h-4 w-4 accent-blue-700"
-                    />
-                    <code className="font-semibold text-slate-800">{o.key}</code>
-                    <span className="text-slate-500">
-                      → {o.target.kind}/{o.target.id}@{o.target.version}
-                      {formatScope(o.scope) ? ` | ${formatScope(o.scope)}` : ""}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            )}
-          </div>
+          <OverlayPicker
+            overlays={workspace.overlays}
+            selectedOverlays={selectedOverlays}
+            onToggle={toggleOverlay}
+          />
         </div>
 
         <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
@@ -251,37 +228,10 @@ export function DecisionView({ workspace }: DecisionViewProps) {
                 maxHeightClass="max-h-56"
               />
 
-              {provEntries.length > 0 && (
-                <div>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                    Parameter Provenance Used in Decision
-                  </h3>
-                  <div className="flex flex-col gap-1.5">
-                    {provEntries.map(([path, p]) => {
-                      const isOv = p.source === "overlay";
-                      return (
-                        <div
-                          key={path}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs"
-                        >
-                          <code className="text-slate-800">{path}</code>
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-mono font-semibold ${
-                              isOv
-                                ? "bg-blue-50 text-blue-700"
-                                : "bg-slate-200 text-slate-700"
-                            }`}
-                          >
-                            {isOv
-                              ? `${p.overlay}${formatScope(p.scope) ? ` (${formatScope(p.scope)})` : ""}`
-                              : `base: ${p.definition}`}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+              <ProvenanceList
+                title="Parameter Provenance Used in Decision"
+                provenance={result.parameterProvenance}
+              />
             </>
           )}
         </div>

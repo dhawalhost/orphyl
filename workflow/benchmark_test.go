@@ -13,8 +13,8 @@ func BenchmarkWorkflowCompile(b *testing.B) {
 	if err := workflow.RegisterAllDefaultKinds(reg); err != nil {
 		b.Fatal(err)
 	}
-	wfRef, defs := fullPacklessDefs(&testing.T{})
-	graph := resolveWorkflowGraph(&testing.T{}, reg, defs, wfRef, nil, nil)
+	wfRef, defs := fullPacklessDefs(b)
+	graph := resolveWorkflowGraph(b, reg, defs, wfRef, nil, nil)
 	eng := workflow.NewEngine()
 	_ = eng.RegisterAction("dispatch", func(_ context.Context, in map[string]any, _ any) (any, error) {
 		return in, nil
@@ -34,8 +34,8 @@ func BenchmarkWorkflowRun(b *testing.B) {
 	if err := workflow.RegisterAllDefaultKinds(reg); err != nil {
 		b.Fatal(err)
 	}
-	wfRef, defs := fullPacklessDefs(&testing.T{})
-	graph := resolveWorkflowGraph(&testing.T{}, reg, defs, wfRef, nil, nil)
+	wfRef, defs := fullPacklessDefs(b)
+	graph := resolveWorkflowGraph(b, reg, defs, wfRef, nil, nil)
 	eng := workflow.NewEngine()
 	_ = eng.RegisterAction("dispatch", func(_ context.Context, in map[string]any, _ any) (any, error) {
 		return map[string]any{"sent": true, "channel": in["channel"]}, nil

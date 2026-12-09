@@ -16,7 +16,7 @@ import (
 	"github.com/dhawalhost/orphyl/workflow"
 )
 
-func mustJSON(t *testing.T, v any) json.RawMessage {
+func mustJSON(t testing.TB, v any) json.RawMessage {
 	t.Helper()
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -25,7 +25,7 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 	return b
 }
 
-func makeDef(t *testing.T, kind, id, version string, spec any) engine.Definition {
+func makeDef(t testing.TB, kind, id, version string, spec any) engine.Definition {
 	t.Helper()
 	return engine.Definition{
 		APIVersion: engine.APIVersionV1,
@@ -40,7 +40,7 @@ func makeDef(t *testing.T, kind, id, version string, spec any) engine.Definition
 }
 
 func resolveWorkflowGraph(
-	t *testing.T,
+	t testing.TB,
 	reg *engine.KindRegistry,
 	defs []engine.Definition,
 	root engine.Reference,
@@ -61,7 +61,7 @@ func resolveWorkflowGraph(
 	return resolved
 }
 
-func fullPacklessDefs(t *testing.T) (engine.Reference, []engine.Definition) {
+func fullPacklessDefs(t testing.TB) (engine.Reference, []engine.Definition) {
 	t.Helper()
 	wfRef := engine.Reference{Kind: workflow.DefaultKindID, ID: "order_flow", Version: "1.0.0"}
 	defs := []engine.Definition{
@@ -342,6 +342,67 @@ func TestWorkflowDAGValidationErrors(t *testing.T) {
 			},
 			wantCode: workflow.CodeWorkflowParamNotFound,
 		},
+		{
+			name: "step id containing slash",
+			steps: []any{
+				map[string]any{"id": "bad/id", "type": "set", "set": map[string]any{"x": 1}},
+			},
+			wantCode: workflow.CodeWorkflowInvalid,
+		},
+		{
+			name: "step id containing tilde",
+			steps: []any{
+				map[string]any{"id": "bad~id", "type": "set", "set": map[string]any{"x": 1}},
+			},
+			wantCode: workflow.CodeWorkflowInvalid,
+		},
+		{
+			name: "invalid action name with slash",
+			steps: []any{
+				map[string]any{"id": "act", "type": "action", "action": "send/email"},
+			},
+			wantCode: workflow.CodeWorkflowInvalid,
+		},
+		{
+			name: "invalid action name with space",
+			steps: []any{
+				map[string]any{"id": "act", "type": "action", "action": "send email"},
+			},
+			wantCode: workflow.CodeWorkflowInvalid,
+		},
+		{
+			name: "decision missing decisionRef",
+			steps: []any{
+				map[string]any{"id": "d", "type": "decision"},
+			},
+			wantCode: workflow.CodeWorkflowInvalid,
+		},
+		{
+			name: "transform missing transformRef",
+			steps: []any{
+				map[string]any{"id": "tx", "type": "transform"},
+			},
+			wantCode: workflow.CodeWorkflowInvalid,
+		},
+		{
+			name: "template missing templateRef",
+			steps: []any{
+				map[string]any{"id": "tpl", "type": "template"},
+			},
+			wantCode: workflow.CodeWorkflowInvalid,
+		},
+		{
+			name: "set with disallowed inputMap",
+			steps: []any{
+				map[string]any{
+					"id":       "s",
+					"type":     "set",
+					"set":      map[string]any{"x": 1},
+					"inputMap": map[string]any{"a": 1},
+				},
+			},
+			wantCode: workflow.CodeWorkflowInvalid,
+		},
 	}
 
 	for _, tc := range cases {
@@ -358,6 +419,51 @@ func TestWorkflowDAGValidationErrors(t *testing.T) {
 			err := workflow.Validate(graph)
 			if !engine.HasCode(err, tc.wantCode) {
 				t.Fatalf("expected error code %s, got %v", tc.wantCode, err)
+			}
+		})
+	}
+
+	// Direct ResolvedGraph checks for Go-level defensive validation bypassing Kind schema
+	directCases := []struct {
+		name  string
+		steps []any
+	}{
+		{
+			name: "duplicate step id",
+			steps: []any{
+				map[string]any{"id": "dup", "type": "set", "set": map[string]any{"a": 1}},
+				map[string]any{"id": "dup", "type": "set", "set": map[string]any{"b": 2}},
+			},
+		},
+		{
+			name: "duplicate dependsOn",
+			steps: []any{
+				map[string]any{"id": "first", "type": "set", "set": map[string]any{"a": 1}},
+				map[string]any{"id": "second", "type": "set", "dependsOn": []string{"first", "first"}, "set": map[string]any{"b": 2}},
+			},
+		},
+		{
+			name: "unsupported step type",
+			steps: []any{
+				map[string]any{"id": "badtype", "type": "loop"},
+			},
+		},
+	}
+	for _, tc := range directCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ref := engine.Reference{Kind: workflow.DefaultKindID, ID: "direct_bad", Version: "1.0.0"}
+			graph := engine.ResolvedGraph{
+				Root: ref,
+				Definitions: map[string]engine.ResolvedDefinition{
+					ref.String(): {
+						Definition: makeDef(t, workflow.DefaultKindID, "direct_bad", "1.0.0", map[string]any{
+							"steps": tc.steps,
+						}),
+					},
+				},
+			}
+			if err := workflow.Validate(graph); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+				t.Fatalf("expected WORKFLOW_INVALID for %s, got %v", tc.name, err)
 			}
 		})
 	}
@@ -566,5 +672,194 @@ func TestWorkflowConcurrentRaceAndInputImmutability(t *testing.T) {
 	}
 	if _, mutated := origInput["mutated"]; mutated {
 		t.Fatal("ActionFunc mutation leaked back into caller input map")
+	}
+}
+
+func TestWorkflowRegisterAndRuntimeEdgeCases(t *testing.T) {
+	// 1. RegisterFunc / RegisterAction validation errors
+	var nilEng *workflow.Engine
+	if err := nilEng.RegisterFunc("f", func([]any) (any, error) { return nil, nil }); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+		t.Fatalf("expected WORKFLOW_INVALID on nil engine RegisterFunc, got %v", err)
+	}
+	if err := nilEng.RegisterAction("a", func(context.Context, map[string]any, any) (any, error) { return nil, nil }); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+		t.Fatalf("expected WORKFLOW_INVALID on nil engine RegisterAction, got %v", err)
+	}
+
+	eng := workflow.NewEngine()
+	for _, badFn := range []string{"", " bad", "a/b", "a@b", "fn()", "lower"} {
+		if err := eng.RegisterFunc(badFn, func([]any) (any, error) { return nil, nil }); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+			t.Fatalf("expected WORKFLOW_INVALID for RegisterFunc(%q), got %v", badFn, err)
+		}
+	}
+	if err := eng.RegisterFunc("valid_fn", nil); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+		t.Fatalf("expected WORKFLOW_INVALID for nil fn, got %v", err)
+	}
+	if err := eng.RegisterFunc("valid_fn", func([]any) (any, error) { return "ok", nil }); err != nil {
+		t.Fatalf("unexpected RegisterFunc error: %v", err)
+	}
+	if err := eng.RegisterFunc("valid_fn", func([]any) (any, error) { return "dup", nil }); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+		t.Fatalf("expected duplicate RegisterFunc WORKFLOW_INVALID, got %v", err)
+	}
+
+	for _, badAct := range []string{"", " act", "send/email", "act@1", "act()"} {
+		if err := eng.RegisterAction(badAct, func(context.Context, map[string]any, any) (any, error) { return nil, nil }); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+			t.Fatalf("expected WORKFLOW_INVALID for RegisterAction(%q), got %v", badAct, err)
+		}
+	}
+	if err := eng.RegisterAction("valid_act", nil); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+		t.Fatalf("expected WORKFLOW_INVALID for nil action, got %v", err)
+	}
+	if err := eng.RegisterAction("valid_act", func(context.Context, map[string]any, any) (any, error) { return "ok", nil }); err != nil {
+		t.Fatalf("unexpected RegisterAction error: %v", err)
+	}
+	if err := eng.RegisterAction("valid_act", func(context.Context, map[string]any, any) (any, error) { return "dup", nil }); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+		t.Fatalf("expected duplicate RegisterAction WORKFLOW_INVALID, got %v", err)
+	}
+
+	reg := engine.NewKindRegistry()
+	if err := workflow.RegisterAllDefaultKinds(reg); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. Non-boolean when & non-object inputExpr runtime errors
+	nonBoolRef := engine.Reference{Kind: workflow.DefaultKindID, ID: "nonbool", Version: "1.0.0"}
+	nonBoolGraph := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, workflow.DefaultKindID, "nonbool", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{"id": "s", "type": "set", "when": "'not_a_bool'", "set": map[string]any{"x": 1}},
+			},
+		}),
+	}, nonBoolRef, nil, nil)
+	if _, err := workflow.Run(context.Background(), nonBoolGraph, json.RawMessage(`{}`)); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+		t.Fatalf("expected WORKFLOW_INVALID on non-boolean when, got %v", err)
+	}
+
+	nonObjRef := engine.Reference{Kind: workflow.DefaultKindID, ID: "nonobj", Version: "1.0.0"}
+	nonObjGraph := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, workflow.DefaultKindID, "nonobj", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{"id": "a", "type": "action", "action": "noop", "inputExpr": "'scalar_not_map'"},
+			},
+		}),
+	}, nonObjRef, nil, nil)
+	if _, err := workflow.Run(context.Background(), nonObjGraph, json.RawMessage(`{}`)); !engine.HasCode(err, workflow.CodeWorkflowInvalid) {
+		t.Fatalf("expected WORKFLOW_INVALID on non-object inputExpr, got %v", err)
+	}
+
+	// 3. Single-body empty template rendering still includes "rendered": ""
+	emptyTplRef := engine.Reference{Kind: workflow.DefaultKindID, ID: "empty_tpl_wf", Version: "1.0.0"}
+	emptyTplGraph := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, template.DefaultKindID, "blank", "1.0.0", map[string]any{
+			"format": "plain",
+			"body":   "{{#if false}}never{{/if}}",
+		}),
+		makeDef(t, workflow.DefaultKindID, "empty_tpl_wf", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{
+					"id":          "render",
+					"type":        "template",
+					"templateRef": map[string]any{"kind": template.DefaultKindID, "id": "blank", "version": "1.0.0"},
+				},
+			},
+		}),
+	}, emptyTplRef, nil, nil)
+	emptyRes, err := workflow.Run(context.Background(), emptyTplGraph, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("empty template render workflow failed: %v", err)
+	}
+	renderOut, ok := emptyRes.Steps["render"].Output.(map[string]any)
+	if !ok {
+		t.Fatalf("expected map output on template step, got %T", emptyRes.Steps["render"].Output)
+	}
+	val, hasRendered := renderOut["rendered"]
+	if !hasRendered || val != "" {
+		t.Fatalf("expected rendered key \"\", got present=%v val=%q", hasRendered, val)
+	}
+
+	// 4. Nested $expr inside inputMap clone isolation + map[string]string ActionFunc return normalization
+	isoEng := workflow.NewEngine()
+	if err := isoEng.RegisterAction("mutate_and_return_mapstr", func(_ context.Context, in map[string]any, _ any) (any, error) {
+		nested := in["nested"].(map[string]any)
+		nested["hacked"] = true
+		return map[string]string{"statusText": "ok", "channel": "sms"}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	isoRef := engine.Reference{Kind: workflow.DefaultKindID, ID: "iso_wf", Version: "1.0.0"}
+	isoGraph := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, workflow.DefaultKindID, "iso_wf", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{
+					"id":     "act",
+					"type":   "action",
+					"action": "mutate_and_return_mapstr",
+					"inputMap": map[string]any{
+						"nested": map[string]any{"$expr": "input('/nested')"},
+					},
+				},
+				map[string]any{
+					"id":        "after",
+					"type":      "set",
+					"dependsOn": []string{"act"},
+					"set": map[string]any{
+						"statusText": map[string]any{"$expr": "out('/act/output/statusText')"},
+					},
+				},
+			},
+		}),
+	}, isoRef, nil, nil)
+	callerInput := map[string]any{"nested": map[string]any{"k": "v"}}
+	isoCompiled, err := isoEng.Compile(isoGraph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isoRes, err := isoCompiled.RunMap(context.Background(), callerInput)
+	if err != nil {
+		t.Fatalf("iso workflow failed: %v", err)
+	}
+	if _, leaked := callerInput["nested"].(map[string]any)["hacked"]; leaked {
+		t.Fatal("mutation to nested $expr inputMap leaked back to callerInput")
+	}
+	if isoRes.Output["statusText"] != "ok" {
+		t.Fatalf("expected map[string]string field traversed by out(...), got %+v", isoRes.Output)
+	}
+
+	// 5. Omitted spec.Output when final step is skipped -> res.Output == nil; non-map slice output cloned cleanly
+	skipLastRef := engine.Reference{Kind: workflow.DefaultKindID, ID: "skip_last", Version: "1.0.0"}
+	skipLastGraph := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, workflow.DefaultKindID, "skip_last", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{"id": "only", "type": "set", "when": "false", "set": map[string]any{"x": 1}},
+			},
+		}),
+	}, skipLastRef, nil, nil)
+	skipRes, err := workflow.Run(context.Background(), skipLastGraph, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("skip last workflow failed: %v", err)
+	}
+	if skipRes.Output != nil {
+		t.Fatalf("expected nil Output when final step skipped and spec.Output omitted, got %+v", skipRes.Output)
+	}
+
+	sliceEng := workflow.NewEngine()
+	_ = sliceEng.RegisterAction("ret_slice", func(context.Context, map[string]any, any) (any, error) {
+		return []any{"a", "b"}, nil
+	})
+	sliceRef := engine.Reference{Kind: workflow.DefaultKindID, ID: "slice_last", Version: "1.0.0"}
+	sliceGraph := resolveWorkflowGraph(t, reg, []engine.Definition{
+		makeDef(t, workflow.DefaultKindID, "slice_last", "1.0.0", map[string]any{
+			"steps": []any{
+				map[string]any{"id": "s", "type": "action", "action": "ret_slice"},
+			},
+		}),
+	}, sliceRef, nil, nil)
+	sliceRes, err := sliceEng.Run(context.Background(), sliceGraph, json.RawMessage(`{}`))
+	if err != nil {
+		t.Fatalf("slice workflow failed: %v", err)
+	}
+	sliceOut := sliceRes.Output["output"].([]any)
+	sliceOut[0] = "mutated"
+	if sliceRes.Steps["s"].Output.([]any)[0] != "a" {
+		t.Fatal("mutating fallback wrapped slice output mutated StepResult.Output")
 	}
 }

@@ -144,8 +144,8 @@ func (e *Engine) CompileNode(graph engine.ResolvedGraph, nodeRef engine.Referenc
 	for i, s := range spec.Steps {
 		stepPath := fmt.Sprintf("/spec/steps/%d", i)
 		id := strings.TrimSpace(s.ID)
-		if id == "" || id != s.ID {
-			return nil, newError(CodeWorkflowInvalid, artifact, stepPath+"/id", fmt.Sprintf("step id %q must be non-empty without surrounding whitespace", s.ID))
+		if id == "" || id != s.ID || strings.ContainsAny(s.ID, " \t\r\n/@~") {
+			return nil, newError(CodeWorkflowInvalid, artifact, stepPath+"/id", fmt.Sprintf("step id %q must be non-empty without whitespace or '/', '@', '~'", s.ID))
 		}
 		if _, dup := stepIndex[s.ID]; dup {
 			return nil, newError(CodeWorkflowInvalid, artifact, stepPath+"/id", fmt.Sprintf("duplicate step id %q", s.ID))
@@ -320,8 +320,8 @@ func validateStepShape(artifact, stepPath string, s StepSpec) error {
 			return newError(CodeWorkflowInvalid, artifact, stepPath, "template step cannot specify decisionRef, transformRef, action, or set")
 		}
 	case StepAction:
-		if strings.TrimSpace(s.Action) == "" || strings.TrimSpace(s.Action) != s.Action {
-			return newError(CodeWorkflowInvalid, artifact, stepPath+"/action", "action step requires non-empty action name without surrounding whitespace")
+		if !validateActionName(s.Action) {
+			return newError(CodeWorkflowInvalid, artifact, stepPath+"/action", fmt.Sprintf("action step requires valid non-empty action name without whitespace or '/', '@', '(', ')': %q", s.Action))
 		}
 		if s.DecisionRef != nil || s.TransformRef != nil || s.TemplateRef != nil || s.Set != nil {
 			return newError(CodeWorkflowInvalid, artifact, stepPath, "action step cannot specify decisionRef, transformRef, templateRef, or set")
@@ -885,10 +885,12 @@ func (cw *CompiledWorkflow) RunMapWithOptions(ctx context.Context, input map[str
 	} else if len(cw.order) > 0 {
 		lastID := cw.executionIDs[len(cw.executionIDs)-1]
 		lastStep := stepResults[lastID]
-		if m, ok := lastStep.Output.(map[string]any); ok {
-			finalOutput = deepCloneMap(m)
-		} else {
-			finalOutput = map[string]any{"output": lastStep.Output}
+		if lastStep.Status != StatusSkipped && lastStep.Output != nil {
+			if m, ok := lastStep.Output.(map[string]any); ok {
+				finalOutput = deepCloneMap(m)
+			} else {
+				finalOutput = map[string]any{"output": deepCloneAny(lastStep.Output)}
+			}
 		}
 	}
 
@@ -1060,6 +1062,8 @@ func deepCloneAny(v any) any {
 	switch cur := v.(type) {
 	case map[string]any:
 		return deepCloneMap(cur)
+	case map[string]string:
+		return toAnyStringMap(cur)
 	case []any:
 		out := make([]any, len(cur))
 		for i, el := range cur {
