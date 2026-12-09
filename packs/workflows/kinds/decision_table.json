@@ -1,0 +1,159 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "decision_table",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["hitPolicy", "rules"],
+      "properties": {
+        "parameters": {
+          "type": "object",
+          "required": ["kind", "id", "version"],
+          "properties": {
+            "kind": { "const": "threshold_profile" },
+            "id": { "type": "string" },
+            "version": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        "hitPolicy": {
+          "type": "string",
+          "enum": ["first", "unique", "collect", "priority"]
+        },
+        "rules": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "when", "output"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "description": { "type": "string" },
+              "priority": { "type": "integer" },
+              "when": { "$ref": "#/$defs/conditionNode" },
+              "output": { "type": "object", "minProperties": 1 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "defaultOutput": {
+          "type": "object",
+          "minProperties": 1
+        }
+      },
+      "additionalProperties": false,
+      "$defs": {
+        "conditionNode": {
+          "oneOf": [
+            {
+              "type": "object",
+              "required": ["all"],
+              "properties": {
+                "all": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "$ref": "#/$defs/conditionNode" }
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["any"],
+              "properties": {
+                "any": {
+                  "type": "array",
+                  "minItems": 1,
+                  "items": { "$ref": "#/$defs/conditionNode" }
+                }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["not"],
+              "properties": {
+                "not": { "$ref": "#/$defs/conditionNode" }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["expr"],
+              "properties": {
+                "expr": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["field", "op", "value"],
+              "properties": {
+                "field": { "type": "string", "minLength": 1 },
+                "op": {
+                  "type": "string",
+                  "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains", "starts_with", "ends_with", "matches", "not_matches"]
+                },
+                "value": {}
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["field", "op", "param"],
+              "properties": {
+                "field": { "type": "string", "minLength": 1 },
+                "op": {
+                  "type": "string",
+                  "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains", "starts_with", "ends_with", "matches", "not_matches"]
+                },
+                "param": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["field", "op", "inputField"],
+              "properties": {
+                "field": { "type": "string", "minLength": 1 },
+                "op": {
+                  "type": "string",
+                  "enum": ["eq", "neq", "gt", "gte", "lt", "lte", "in", "not_in", "contains", "not_contains", "starts_with", "ends_with", "matches", "not_matches"]
+                },
+                "inputField": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "required": ["field", "op"],
+              "properties": {
+                "field": { "type": "string", "minLength": 1 },
+                "op": { "type": "string", "enum": ["exists", "not_exists"] }
+              },
+              "additionalProperties": false
+            }
+          ]
+        }
+      }
+    },
+    "references": [
+      {
+        "path": "/parameters",
+        "target_kind": "threshold_profile",
+        "required": false
+      }
+    ],
+    "overrides": [],
+    "constraints": [
+      {
+        "type": "unique-by",
+        "path": "/rules/*/id"
+      }
+    ]
+  }
+}

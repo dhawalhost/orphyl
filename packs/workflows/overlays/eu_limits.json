@@ -1,0 +1,22 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "eu-limits",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "threshold_profile",
+      "id": "default",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "region": "eu"
+    },
+    "changes": {
+      "max_auto_approve_amount": 2500,
+      "max_risk_score": 50
+    }
+  }
+}

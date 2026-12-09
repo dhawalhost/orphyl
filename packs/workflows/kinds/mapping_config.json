@@ -1,0 +1,33 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "mapping_config",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["currency", "taxMultiplier", "includeMetadata", "defaultTag", "fieldLabels"],
+      "properties": {
+        "currency": { "type": "string", "minLength": 1 },
+        "taxMultiplier": { "type": "number", "minimum": 1, "maximum": 2 },
+        "includeMetadata": { "type": "boolean" },
+        "defaultTag": { "type": "string", "minLength": 1 },
+        "fieldLabels": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "references": [],
+    "overrides": [
+      { "path": "/currency", "operation": "replace-scalar" },
+      { "path": "/taxMultiplier", "operation": "replace-scalar", "min": 1, "max": 2 },
+      { "path": "/includeMetadata", "operation": "replace-scalar" },
+      { "path": "/defaultTag", "operation": "replace-scalar" },
+      { "path": "/fieldLabels", "operation": "map-entry-add-or-replace", "additionalProperties": true }
+    ]
+  }
+}

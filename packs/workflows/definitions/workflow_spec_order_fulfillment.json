@@ -1,0 +1,101 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "workflow_spec",
+  "metadata": {
+    "id": "order_fulfillment",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "parameters": {
+      "kind": "workflow_config",
+      "id": "default",
+      "version": "1.0.0"
+    },
+    "steps": [
+      {
+        "id": "triage",
+        "type": "decision",
+        "decisionRef": {
+          "kind": "decision_table",
+          "id": "triage_rules",
+          "version": "1.0.0"
+        }
+      },
+      {
+        "id": "shape_order",
+        "type": "transform",
+        "dependsOn": ["triage"],
+        "when": "out('/triage/output/route') != 'reject'",
+        "transformRef": {
+          "kind": "transform_pipeline",
+          "id": "shape_order",
+          "version": "1.0.0"
+        },
+        "inputMap": {
+          "orderId": { "$expr": "input('/orderId')" },
+          "customerEmail": { "$expr": "input('/customerEmail')" },
+          "amount": { "$expr": "input('/amount')" },
+          "route": { "$expr": "out('/triage/output/route')" }
+        }
+      },
+      {
+        "id": "render_email",
+        "type": "template",
+        "dependsOn": ["shape_order"],
+        "when": "out('/triage/output/route') == 'auto_approve'",
+        "templateRef": {
+          "kind": "template_spec",
+          "id": "confirmation_email",
+          "version": "1.0.0"
+        },
+        "inputExpr": "out('/shape_order/output')"
+      },
+      {
+        "id": "notify_customer",
+        "type": "action",
+        "dependsOn": ["render_email"],
+        "when": "param('/flags/sendNotification') == true",
+        "action": "send_email",
+        "inputMap": {
+          "to": { "$expr": "input('/customerEmail')" },
+          "channel": { "$param": "/notifyChannel" },
+          "subject": { "$expr": "out('/render_email/output/parts/subject')" },
+          "body": { "$expr": "out('/render_email/output/parts/body')" }
+        }
+      },
+      {
+        "id": "flag_review",
+        "type": "set",
+        "dependsOn": ["triage"],
+        "when": "out('/triage/output/route') != 'auto_approve'",
+        "set": {
+          "queue": "compliance",
+          "supportEmail": { "$param": "/supportEmail" },
+          "route": { "$expr": "out('/triage/output/route')" }
+        }
+      },
+      {
+        "id": "summary",
+        "type": "set",
+        "dependsOn": ["notify_customer", "flag_review"],
+        "runOnSkippedDep": true,
+        "set": {
+          "orderId": { "$expr": "input('/orderId')" },
+          "route": { "$expr": "out('/triage/output/route')" },
+          "notified": { "$expr": "out('/notify_customer/status') == 'completed' || out('/notify_customer/status') == 'dry_run'" },
+          "reviewStatus": { "$expr": "out('/flag_review/status')" }
+        }
+      }
+    ],
+    "output": {
+      "orderId": { "$expr": "input('/orderId')" },
+      "route": { "$expr": "out('/triage/output/route')" },
+      "shapedOrder": { "$expr": "has_out('/shape_order/output') ? out('/shape_order/output') : null" },
+      "email": { "$expr": "has_out('/render_email/output') ? out('/render_email/output/parts') : null" },
+      "notificationStatus": { "$expr": "out('/notify_customer/status')" },
+      "review": { "$expr": "has_out('/flag_review/output') ? out('/flag_review/output') : null" },
+      "summary": { "$expr": "out('/summary/output')" }
+    }
+  }
+}

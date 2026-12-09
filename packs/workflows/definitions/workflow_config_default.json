@@ -1,0 +1,16 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "workflow_config",
+  "metadata": {
+    "id": "default",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "notifyChannel": "email",
+    "supportEmail": "ops@example.com",
+    "flags": {
+      "sendNotification": true
+    }
+  }
+}

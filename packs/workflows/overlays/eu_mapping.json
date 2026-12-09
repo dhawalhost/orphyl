@@ -1,0 +1,22 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Overlay",
+  "metadata": {
+    "id": "eu-mapping",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "target": {
+      "kind": "mapping_config",
+      "id": "order_mapping",
+      "version": "1.0.0"
+    },
+    "scope": {
+      "region": "eu"
+    },
+    "changes": {
+      "currency": "EUR",
+      "taxMultiplier": 1.2
+    }
+  }
+}

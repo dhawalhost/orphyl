@@ -14,6 +14,7 @@ import (
 	"github.com/dhawalhost/orphyl/migrate"
 	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
+	"github.com/dhawalhost/orphyl/workflow"
 )
 
 const maxRequestBodyBytes = 2 << 20 // 2 MiB
@@ -559,6 +560,44 @@ func (s *Server) handleTemplateRender(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleWorkflowRun(w http.ResponseWriter, r *http.Request) {
+	var req WorkflowRunRequest
+	if err := decodeStrictBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+
+	resolved, err := s.resolveGraphForRequest(req.Root, req.Scope, req.OverlayKeys, req.InlineOverlays)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+
+	res, err := workflow.RunWithOptions(r.Context(), resolved, req.Input, workflow.RunOptions{DryRun: req.DryRun})
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) resolveGraphForRequest(
+	rootStr string,
+	scope engine.Scope,
+	overlayKeys []string,
+	inlineOverlays []engine.Overlay,
+) (engine.ResolvedGraph, error) {
+	root, err := engine.ParseReference(strings.TrimSpace(rootStr))
+	if err != nil {
+		return engine.ResolvedGraph{}, err
+	}
+	overlays, err := s.collectOverlays(overlayKeys, inlineOverlays)
+	if err != nil {
+		return engine.ResolvedGraph{}, err
+	}
+	return engine.NewResolver(s.registry, s.store).Resolve(root, scope, overlays)
+}
+
 func (s *Server) handleGraphInputEndpoint(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -576,18 +615,7 @@ func (s *Server) handleGraphInputEndpoint(
 		return
 	}
 
-	root, err := engine.ParseReference(strings.TrimSpace(req.Root))
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-	overlays, err := s.collectOverlays(req.OverlayKeys, req.InlineOverlays)
-	if err != nil {
-		writeEngineError(w, err)
-		return
-	}
-
-	resolved, err := engine.NewResolver(s.registry, s.store).Resolve(root, req.Scope, overlays)
+	resolved, err := s.resolveGraphForRequest(req.Root, req.Scope, req.OverlayKeys, req.InlineOverlays)
 	if err != nil {
 		writeEngineError(w, err)
 		return

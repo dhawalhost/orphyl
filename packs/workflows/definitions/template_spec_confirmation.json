@@ -1,0 +1,24 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "template_spec",
+  "metadata": {
+    "id": "confirmation_email",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "parameters": {
+      "kind": "template_vars",
+      "id": "email_vars",
+      "version": "1.0.0"
+    },
+    "format": "plain",
+    "slots": {
+      "greeting": "Hello"
+    },
+    "parts": {
+      "subject": "[{{ param('/brandName') }}] {{ param('/labels/approvedSubject') }}: {{ input('/orderId') }}",
+      "body": "{{@slot greeting}} from {{ param('/brandName') }} - Order {{ input('/orderId') }} totaling {{ input('/totalAmount') }} {{ param('/currency') }} is {{ input('/route') }}."
+    }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": {
+    "id": "threshold_profile",
+    "version": "1.0.0"
+  },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["max_auto_approve_amount", "max_risk_score", "allowed_regions"],
+      "properties": {
+        "max_auto_approve_amount": { "type": "number", "minimum": 0 },
+        "max_risk_score": { "type": "number", "minimum": 0, "maximum": 100 },
+        "allowed_regions": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      },
+      "additionalProperties": false
+    },
+    "references": [],
+    "overrides": [
+      {
+        "path": "/max_auto_approve_amount",
+        "operation": "replace-scalar",
+        "min": 100,
+        "max": 10000
+      },
+      {
+        "path": "/max_risk_score",
+        "operation": "replace-scalar",
+        "min": 10,
+        "max": 90
+      }
+    ]
+  }
+}

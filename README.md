@@ -20,6 +20,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Decision Engine & Pure Expressions** (`decision/`, `expr/`, `packs/decisions/`, `orphyl evaluate`): Pure deterministic decision table evaluator (`first`, `unique`, `priority`, `collect` hit policies; 16 built-in operators including string/regex + `inputField` comparisons; `when.expr`; computed `{"$expr": "..."}` outputs; pre-compiled `CompiledTable`; extensible customer operators via `decision.Evaluator.RegisterOperator`) with condition traces linked to Orphyl parameter provenance.
 - **Data Transformation Engine** (`transform/`, `packs/transforms/`, `orphyl transform`): Pure declarative JSON-to-JSON mapping pipelines (`build` and `patch` modes; `copy`, `set`, `remove`, `project`, `map-array` operations; `when` / `filter` / `out(...)` chaining; `{"$expr"}` & `{"$param"}` template directives; pre-compiled `CompiledPipeline`; Studio `POST /api/v1/transforms/execute`) with per-step traces and parameter provenance.
 - **Template Engine** (`template/`, `packs/templates/`, `orphyl render`): Pure versioned text/Markdown/HTML/JSON/URL templates (`body` and multi-part `parts`; `{{@slot}}` & `slot()` copy overrides; `{{#if}}`/`{{#each}}` blocks; format-aware auto-escaping + raw `{{{...}}}`; pre-compiled `CompiledTemplate`; Studio `POST /api/v1/templates/render`) with slot and parameter provenance.
+- **Workflow Engine** (`workflow/`, `packs/workflows/`, `orphyl run`): Pure declarative DAG orchestrator composing `decision`, `transform`, `template`, `action`, and `set` steps in deterministic topological order (`when` & `dependency_skipped` propagation with `runOnSkippedDep`; host `ActionFunc` callbacks; `--dry-run` mode; `context.Context` cancellation; pre-compiled `CompiledWorkflow`; Studio `POST /api/v1/workflows/run`) with per-step and workflow-level provenance.
 
 ## Provisional v0 Design Decisions
 
@@ -100,6 +101,18 @@ printf '{"orderId":"ord-888","customerName":"Alice <Admin>","items":[{"sku":"gpu
   --scope region=eu \
   --overlay ./packs/templates/overlays/eu_template_vars.json \
   --overlay ./packs/templates/overlays/eu_slots.json \
+  --input -
+
+# Dry-run an end-to-end order fulfillment workflow DAG (decision -> transform -> template -> action/set) with EU overlays
+printf '{"orderId":"ord-200","customerEmail":"hans@example.de","amount":1500,"riskScore":45,"region":"DE"}' | go run ./cmd/orphyl run \
+  --pack ./packs/workflows \
+  --root workflow_spec/order_fulfillment@1.0.0 \
+  --scope region=eu \
+  --overlay ./packs/workflows/overlays/eu_limits.json \
+  --overlay ./packs/workflows/overlays/eu_mapping.json \
+  --overlay ./packs/workflows/overlays/eu_template_vars.json \
+  --overlay ./packs/workflows/overlays/eu_slots.json \
+  --dry-run \
   --input -
 
 # Launch Orphyl Studio (local HTTP API + schema-driven Web UI at http://127.0.0.1:8080)

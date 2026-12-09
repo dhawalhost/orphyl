@@ -1,0 +1,14 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "threshold_profile",
+  "metadata": {
+    "id": "default",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "max_auto_approve_amount": 1000,
+    "max_risk_score": 40,
+    "allowed_regions": ["US", "CA", "GB", "DE", "FR"]
+  }
+}

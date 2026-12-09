@@ -1,0 +1,52 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "transform_pipeline",
+  "metadata": {
+    "id": "shape_order",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "parameters": {
+      "kind": "mapping_config",
+      "id": "order_mapping",
+      "version": "1.0.0"
+    },
+    "mode": "build",
+    "steps": [
+      {
+        "id": "copy_order_id",
+        "op": "copy",
+        "from": "/orderId",
+        "target": "/orderId",
+        "required": true
+      },
+      {
+        "id": "copy_customer_email",
+        "op": "copy",
+        "from": "/customerEmail",
+        "target": "/email",
+        "required": true
+      },
+      {
+        "id": "copy_route",
+        "op": "copy",
+        "from": "/route",
+        "target": "/route",
+        "required": true
+      },
+      {
+        "id": "set_currency",
+        "op": "set",
+        "param": "/currency",
+        "target": "/currency"
+      },
+      {
+        "id": "set_total",
+        "op": "set",
+        "expr": "round(input('/amount') * param('/taxMultiplier'), 2)",
+        "target": "/totalAmount"
+      }
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "mapping_config",
+  "metadata": {
+    "id": "order_mapping",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "currency": "USD",
+    "taxMultiplier": 1.08,
+    "includeMetadata": true,
+    "defaultTag": "standard",
+    "fieldLabels": {
+      "order": "Order",
+      "customer": "Customer"
+    }
+  }
+}

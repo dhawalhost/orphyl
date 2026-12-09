@@ -1,0 +1,17 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "template_vars",
+  "metadata": {
+    "id": "email_vars",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "brandName": "Acme Commerce",
+    "currency": "USD",
+    "taxMultiplier": 1.08,
+    "labels": {
+      "approvedSubject": "Order Confirmed"
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "apiVersion": "config/v1",
+  "kind": "decision_table",
+  "metadata": {
+    "id": "triage_rules",
+    "version": "1.0.0",
+    "kindVersion": "1.0.0"
+  },
+  "spec": {
+    "parameters": {
+      "kind": "threshold_profile",
+      "id": "default",
+      "version": "1.0.0"
+    },
+    "hitPolicy": "first",
+    "rules": [
+      {
+        "id": "auto_approve",
+        "description": "Auto-approve low-risk orders within regional threshold",
+        "when": {
+          "all": [
+            { "field": "/amount", "op": "lte", "param": "/max_auto_approve_amount" },
+            { "field": "/riskScore", "op": "lte", "param": "/max_risk_score" },
+            { "field": "/region", "op": "in", "param": "/allowed_regions" }
+          ]
+        },
+        "output": {
+          "route": "auto_approve",
+          "priority": "normal"
+        }
+      },
+      {
+        "id": "high_risk_block",
+        "description": "Reject orders exceeding risk score ceiling",
+        "when": { "field": "/riskScore", "op": "gt", "value": 85 },
+        "output": {
+          "route": "reject",
+          "priority": "urgent"
+        }
+      }
+    ],
+    "defaultOutput": {
+      "route": "manual_review",
+      "priority": "high"
+    }
+  }
+}

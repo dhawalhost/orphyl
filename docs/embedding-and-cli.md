@@ -13,6 +13,7 @@ Import the core and platform packages:
 - `github.com/dhawalhost/orphyl/decision` — pure Layer 2 Decision Engine (`RegisterDefaultKinds`, `DecisionTableKind`, `Validate`, `Evaluate`, `Compile`).
 - `github.com/dhawalhost/orphyl/transform` — pure Layer 2 Data Transformation Engine (`RegisterDefaultKinds`, `PipelineKind`, `Validate`, `Execute`, `Compile`).
 - `github.com/dhawalhost/orphyl/template` — pure Layer 2 Template Engine (`RegisterDefaultKinds`, `TemplateKind`, `Validate`, `Render`, `Compile`).
+- `github.com/dhawalhost/orphyl/workflow` — pure Layer 2 Workflow Engine (`RegisterAllDefaultKinds`, `WorkflowKind`, `Engine`, `Validate`, `Compile`, `Run`, `RunWithOptions`).
 - `github.com/dhawalhost/orphyl/studio` — optional HTTP API and embedded React + TypeScript + Tailwind Web UI (`NewServer`, `NewServerFromPack`, `Handler()`).
 
 > If your host app loads Kinds, Definitions, or Overlays from a database or embedded assets instead of disk, construct `engine.NewKindRegistry()` and `engine.NewDefinitionStore(reg)` directly and skip `pack.LoadDir`.
@@ -167,6 +168,27 @@ res, err := compiled.RenderMap(map[string]any{
 // res.SlotProvenance and res.ParameterProvenance track slot & parameter origins.
 ```
 
+### Versioned Workflows (`workflow/` + `decision/` + `transform/` + `template/`)
+
+```go
+// Pre-compile and execute a resolved workflow_spec DAG with host ActionFunc handlers:
+eng := workflow.NewEngine()
+_ = eng.RegisterAction("send_email", func(ctx context.Context, input map[string]any, params any) (any, error) {
+	return map[string]any{"sent": true, "to": input["to"]}, nil
+})
+compiled, err := eng.Compile(resolved)
+res, err := compiled.RunMap(context.Background(), map[string]any{
+	"orderId":       "ord-100",
+	"customerEmail": "alice@example.com",
+	"amount":        500,
+	"riskScore":     20,
+	"region":        "US",
+})
+// res.ExecutionOrder records deterministic Kahn topological order;
+// res.Steps maps step IDs to StepResult (status, output, ParameterProvenance, SlotProvenance);
+// pass workflow.RunOptions{DryRun: true} via RunMapWithOptions to skip action execution.
+```
+
 ---
 
 ## 2. CLI Reference (`cmd/orphyl`)
@@ -296,7 +318,7 @@ go run ./cmd/orphyl migrate \
 ---
 
 ### `studio`
-Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`, `/api/v1/decisions/evaluate`, `/api/v1/transforms/execute`, `/api/v1/templates/render`). End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
+Starts the local Orphyl Studio HTTP server and embedded React + TypeScript + Tailwind Web UI (`GET /`, `/api/v1/workspace`, `/api/v1/graph`, `/api/v1/resolve`, `/api/v1/diff`, `/api/v1/definitions`, `/api/v1/overlays`, `/api/v1/migrations/run`, `/api/v1/decisions/evaluate`, `/api/v1/transforms/execute`, `/api/v1/templates/render`, `/api/v1/workflows/run`). End-users need only the Go binary (`studio/web/dist/` is embedded via `//go:embed`); UI contributors can run `npm run dev` or `npm run build` in `studio/ui/`. Runs safely with in-memory session edits by default, or writes newly authored immutable JSON files into `--pack` when `--write` is passed (`O_CREATE|O_EXCL`).
 
 ```bash
 # Start read-only-disk studio on http://127.0.0.1:8080
@@ -367,5 +389,31 @@ printf '{"orderId":"ord-888","customerName":"Alice <Admin>","items":[{"sku":"gpu
   --scope region=eu \
   --overlay ./packs/templates/overlays/eu_template_vars.json \
   --overlay ./packs/templates/overlays/eu_slots.json \
+  --input -
+```
+
+---
+
+### `run`
+Resolves a `workflow_spec` Definition (including referenced `decision_table`, `transform_pipeline`, `template_spec`, and parameter snapshots, plus optional explicit `--scope key=value` / `--tenant` / `--env` `--overlay` files) and executes the topologically sorted DAG deterministically against `--input` JSON (or stdin `-`). Pass `--dry-run` to execute pure `decision`/`transform`/`template`/`set` steps while reporting `action` step inputs without invoking host `ActionFunc` callbacks, or `--validate-only` to validate the DAG, references, expressions, and parameter pointers statically.
+
+```bash
+# Dry-run order fulfillment workflow DAG with base US parameters
+printf '{"orderId":"ord-100","customerEmail":"alice@example.com","amount":500,"riskScore":20,"region":"US"}' | go run ./cmd/orphyl run \
+  --pack ./packs/workflows \
+  --root workflow_spec/order_fulfillment@1.0.0 \
+  --dry-run \
+  --input -
+
+# Dry-run with EU regional scope overlays across threshold_profile, mapping_config, template_vars, and slots
+printf '{"orderId":"ord-200","customerEmail":"hans@example.de","amount":1500,"riskScore":45,"region":"DE"}' | go run ./cmd/orphyl run \
+  --pack ./packs/workflows \
+  --root workflow_spec/order_fulfillment@1.0.0 \
+  --scope region=eu \
+  --overlay ./packs/workflows/overlays/eu_limits.json \
+  --overlay ./packs/workflows/overlays/eu_mapping.json \
+  --overlay ./packs/workflows/overlays/eu_template_vars.json \
+  --overlay ./packs/workflows/overlays/eu_slots.json \
+  --dry-run \
   --input -
 ```

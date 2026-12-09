@@ -19,6 +19,7 @@ import (
 	"github.com/dhawalhost/orphyl/studio"
 	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
+	"github.com/dhawalhost/orphyl/workflow"
 )
 
 func doJSON(t *testing.T, handler http.Handler, method, path string, body any) *httptest.ResponseRecorder {
@@ -586,5 +587,75 @@ func TestTemplateRenderEndpoint(t *testing.T) {
 	})
 	if badRec.Code != http.StatusBadRequest || !strings.Contains(badRec.Body.String(), template.CodeTemplateInvalid) {
 		t.Fatalf("expected TEMPLATE_INVALID on non-object input, got %d %s", badRec.Code, badRec.Body.String())
+	}
+}
+
+func TestWorkflowRunEndpoint(t *testing.T) {
+	srv, err := studio.NewServerFromPack(filepath.Join("..", "packs", "workflows"), studio.Options{})
+	if err != nil {
+		t.Fatalf("NewServerFromPack workflows: %v", err)
+	}
+	h := srv.Handler()
+
+	sampleInput := json.RawMessage(`{
+		"orderId": "ord-901",
+		"customerEmail": "buyer@example.com",
+		"amount": 500,
+		"riskScore": 15,
+		"region": "US"
+	}`)
+
+	// DryRun succeeds even though send_email action callback is host-registered outside Studio
+	dryRec := doJSON(t, h, http.MethodPost, "/api/v1/workflows/run", studio.WorkflowRunRequest{
+		Root:   "workflow_spec/order_fulfillment@1.0.0",
+		Input:  sampleInput,
+		DryRun: true,
+	})
+	if dryRec.Code != http.StatusOK {
+		t.Fatalf("workflow dry-run failed: %d %s", dryRec.Code, dryRec.Body.String())
+	}
+	var dryRes workflow.Result
+	if err := json.Unmarshal(dryRec.Body.Bytes(), &dryRes); err != nil {
+		t.Fatal(err)
+	}
+	if !dryRes.DryRun || dryRes.Steps["notify_customer"].Status != workflow.StatusDryRun {
+		t.Fatalf("expected dry_run status on notify_customer, got %+v", dryRes.Steps["notify_customer"])
+	}
+	if dryRes.Steps["flag_review"].Status != workflow.StatusSkipped || dryRes.Steps["flag_review"].SkipReason != workflow.SkipReasonWhenFalse || dryRes.Steps["summary"].Status != workflow.StatusCompleted {
+		t.Fatalf("unexpected branch/summary state: review=%+v summary=%+v", dryRes.Steps["flag_review"], dryRes.Steps["summary"])
+	}
+
+	// Live mode fails cleanly with WORKFLOW_UNKNOWN_ACTION when notify_customer executes without a registered handler
+	liveRec := doJSON(t, h, http.MethodPost, "/api/v1/workflows/run", studio.WorkflowRunRequest{
+		Root:   "workflow_spec/order_fulfillment@1.0.0",
+		Input:  sampleInput,
+		DryRun: false,
+	})
+	if liveRec.Code != http.StatusBadRequest || !strings.Contains(liveRec.Body.String(), workflow.CodeWorkflowUnknownAction) {
+		t.Fatalf("expected 400 WORKFLOW_UNKNOWN_ACTION in live mode, got %d %s", liveRec.Code, liveRec.Body.String())
+	}
+
+	// Live mode completes when notify_customer is skipped via upstream dependency skip
+	reviewInput := json.RawMessage(`{
+		"orderId": "ord-902",
+		"customerEmail": "reviewer@example.com",
+		"amount": 5000,
+		"riskScore": 15,
+		"region": "US"
+	}`)
+	reviewRec := doJSON(t, h, http.MethodPost, "/api/v1/workflows/run", studio.WorkflowRunRequest{
+		Root:   "workflow_spec/order_fulfillment@1.0.0",
+		Input:  reviewInput,
+		DryRun: false,
+	})
+	if reviewRec.Code != http.StatusOK {
+		t.Fatalf("expected manual_review workflow to succeed without notify_customer, got %d %s", reviewRec.Code, reviewRec.Body.String())
+	}
+	var reviewRes workflow.Result
+	if err := json.Unmarshal(reviewRec.Body.Bytes(), &reviewRes); err != nil {
+		t.Fatal(err)
+	}
+	if reviewRes.Steps["notify_customer"].Status != workflow.StatusSkipped || reviewRes.Steps["notify_customer"].SkipReason != workflow.SkipReasonDependencySkipped {
+		t.Fatalf("expected notify_customer dependency_skipped, got %+v", reviewRes.Steps["notify_customer"])
 	}
 }

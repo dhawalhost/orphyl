@@ -280,3 +280,45 @@ func TestTemplatePackagePurityAndBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowPackagePurityAndBoundaries(t *testing.T) {
+	pkgs := listPackages(t, "./workflow/...")
+	if len(pkgs) == 0 {
+		t.Fatal("expected at least one package under ./workflow/...")
+	}
+
+	forbiddenPurity := []string{
+		"os",
+		"net",
+		"time",
+		"math/rand",
+		"crypto/rand",
+	}
+
+	for _, pkg := range pkgs {
+		for _, imp := range allImports(pkg) {
+			if isStdlib(imp) ||
+				isWithinPrefix(imp, modulePath+"/engine") ||
+				isWithinPrefix(imp, modulePath+"/expr") ||
+				isWithinPrefix(imp, modulePath+"/decision") ||
+				isWithinPrefix(imp, modulePath+"/transform") ||
+				isWithinPrefix(imp, modulePath+"/template") ||
+				isWithinPrefix(imp, modulePath+"/workflow") {
+				continue
+			}
+			if isWithinPrefix(imp, modulePath) {
+				t.Errorf("Layer 2 boundary violation: %s imports forbidden internal package %q (only engine, expr, decision, transform, template, and workflow packages are permitted)", pkg.ImportPath, imp)
+			} else {
+				t.Errorf("Workflow dependency violation: %s imports unapproved third-party package %q", pkg.ImportPath, imp)
+			}
+		}
+
+		for _, imp := range pkg.Imports {
+			for _, forbidden := range forbiddenPurity {
+				if isWithinPrefix(imp, forbidden) {
+					t.Errorf("Workflow purity violation: %s imports forbidden I/O/clock/randomness package %q in production code", pkg.ImportPath, imp)
+				}
+			}
+		}
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"github.com/dhawalhost/orphyl/studio"
 	"github.com/dhawalhost/orphyl/template"
 	"github.com/dhawalhost/orphyl/transform"
+	"github.com/dhawalhost/orphyl/workflow"
 )
 
 type multiFlag []string
@@ -62,6 +63,8 @@ func main() {
 		err = runTransform(args)
 	case "render":
 		err = runRender(args)
+	case "run":
+		err = runWorkflow(args)
 	case "studio":
 		err = runStudio(args)
 	case "-h", "--help", "help":
@@ -90,6 +93,7 @@ Commands:
   evaluate  --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   transform --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   render    --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  run       --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--dry-run] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
   studio    --pack <dir> [--addr <host:port>] [--write]`)
 }
 
@@ -434,6 +438,33 @@ func runRender(args []string) error {
 	)
 }
 
+func runWorkflow(args []string) error {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	packDir := fs.String("pack", "", "path to pack directory")
+	rootStr := fs.String("root", "", "workflow spec reference (<kind>/<id>@<version>)")
+	inputPath := fs.String("input", "", "runtime input JSON file path (or '-' for stdin)")
+	validateOnly := fs.Bool("validate-only", false, "validate workflow DAG, refs, expressions, and param pointers without executing input")
+	dryRun := fs.Bool("dry-run", false, "execute workflow without invoking host action callbacks (action steps record status dry_run)")
+	tenant := fs.String("tenant", "", "shorthand for --scope tenant=<t>")
+	env := fs.String("env", "", "shorthand for --scope environment=<e>")
+	var scopePairs multiFlag
+	fs.Var(&scopePairs, "scope", "scope label key=value (repeatable)")
+	var overlayPaths multiFlag
+	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	return execGraphInputFlags(
+		*packDir, *rootStr, *inputPath, *validateOnly,
+		*tenant, *env, scopePairs, overlayPaths,
+		workflow.Validate,
+		func(resolved engine.ResolvedGraph, input json.RawMessage) (any, error) {
+			return workflow.RunWithOptions(context.Background(), resolved, input, workflow.RunOptions{DryRun: *dryRun})
+		},
+	)
+}
+
 func runGraphInputCommand(
 	name, rootUsage, validateUsage string,
 	args []string,
@@ -455,22 +486,37 @@ func runGraphInputCommand(
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if *packDir == "" || *rootStr == "" {
+	return execGraphInputFlags(
+		*packDir, *rootStr, *inputPath, *validateOnly,
+		*tenant, *env, scopePairs, overlayPaths,
+		validateFn, execFn,
+	)
+}
+
+func execGraphInputFlags(
+	packDir, rootStr, inputPath string,
+	validateOnly bool,
+	tenant, env string,
+	scopePairs, overlayPaths []string,
+	validateFn func(engine.ResolvedGraph) error,
+	execFn func(engine.ResolvedGraph, json.RawMessage) (any, error),
+) error {
+	if packDir == "" || rootStr == "" {
 		return fmt.Errorf("--pack and --root are required")
 	}
-	if !*validateOnly && strings.TrimSpace(*inputPath) == "" {
+	if !validateOnly && strings.TrimSpace(inputPath) == "" {
 		return fmt.Errorf("--input or --validate-only is required")
 	}
 
-	scope, err := buildScope(scopePairs, *tenant, *env)
+	scope, err := buildScope(scopePairs, tenant, env)
 	if err != nil {
 		return err
 	}
-	root, err := engine.ParseReference(*rootStr)
+	root, err := engine.ParseReference(rootStr)
 	if err != nil {
 		return err
 	}
-	lp, err := pack.LoadDir(*packDir)
+	lp, err := pack.LoadDir(packDir)
 	if err != nil {
 		return err
 	}
@@ -484,7 +530,7 @@ func runGraphInputCommand(
 		return err
 	}
 
-	if *validateOnly {
+	if validateOnly {
 		if err := validateFn(resolved); err != nil {
 			return err
 		}
@@ -495,10 +541,10 @@ func runGraphInputCommand(
 	}
 
 	var inputBytes []byte
-	if *inputPath == "-" {
+	if inputPath == "-" {
 		inputBytes, err = io.ReadAll(os.Stdin)
 	} else {
-		inputBytes, err = os.ReadFile(*inputPath)
+		inputBytes, err = os.ReadFile(inputPath)
 	}
 	if err != nil {
 		return fmt.Errorf("read input JSON: %w", err)
