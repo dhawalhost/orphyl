@@ -21,3 +21,6 @@ go.work.sum
 
 # Studio frontend dependencies
 studio/ui/node_modules/
+
+# Local analysis / generated artifacts
+graphify-out/
