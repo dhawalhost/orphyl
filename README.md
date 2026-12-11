@@ -1,4 +1,14 @@
+<p align="left">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/orphyl-horizontal-reversed.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/orphyl-horizontal-color.svg" />
+    <img src="docs/assets/orphyl-horizontal-color.svg" alt="Orphyl" height="40" />
+  </picture>
+</p>
+
 # Orphyl (v0 Prototype)
+
+*Definitions. Composed.*
 
 **Orphyl** is a definition graph engine for building complex, connected, versioned, and safely customizable application configurations.
 

@@ -1,11 +1,12 @@
 import { useId } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import {
-  defaultForSchema,
-  formatPointer,
-  matchRefRule,
-} from "../lib/api";
-import type { DefinitionItem, JSONSchema, Kind } from "../types/api";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
+import { defaultForSchema, formatPointer, matchRefRule } from "@/lib/api";
+import type { DefinitionItem, JSONSchema, Kind } from "@/types/api";
 
 interface SchemaFormFieldProps {
   kind: Kind;
@@ -39,13 +40,13 @@ export function SchemaFormField({
         ? `${(value as { kind: string }).kind}/${(value as { id: string }).id}@${(value as { version: string }).version}`
         : "";
     return (
-      <label className="flex flex-col gap-1">
-        <span className="text-xs font-semibold text-slate-600">
-          {label} <span className="font-mono text-blue-700">(Ref → {refRule.target_kind})</span>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={fieldId} className="text-xs font-semibold text-muted-foreground">
+          {label} <span className="font-mono text-accent-text">(Ref → {refRule.target_kind})</span>
           {required ? " *" : ""}
-        </span>
+        </label>
         {matches.length > 0 ? (
-          <select
+          <NativeSelect
             id={fieldId}
             name={fieldName}
             value={matches.some((m) => m.ref === curRef) ? curRef : ""}
@@ -63,7 +64,6 @@ export function SchemaFormField({
                 }
               }
             }}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-900"
           >
             {!required && <option value="">(none)</option>}
             {matches.map((m) => (
@@ -71,20 +71,19 @@ export function SchemaFormField({
                 {m.ref} (kindVersion {m.kindVersion})
               </option>
             ))}
-          </select>
+          </NativeSelect>
         ) : (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-xs text-amber-800">
-            No {refRule.target_kind} snapshots loaded yet
-          </div>
+          <Alert variant="warning">No {refRule.target_kind} snapshots loaded yet</Alert>
         )}
-      </label>
+      </div>
     );
   }
 
   if (schema?.type === "object" && schema.properties) {
-    const rec = value && typeof value === "object" && !Array.isArray(value)
-      ? (value as Record<string, unknown>)
-      : {};
+    const rec =
+      value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
     const reqSet = new Set(schema.required ?? []);
     const inner = (
       <div className="flex flex-col gap-3">
@@ -104,8 +103,8 @@ export function SchemaFormField({
     );
     if (tokens.length === 0) return inner;
     return (
-      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
+      <div className="rounded-lg border border-border bg-surface-subtle p-3.5">
+        <div className="mb-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           {label}
         </div>
         {inner}
@@ -126,27 +125,28 @@ export function SchemaFormField({
     const isNum = ap?.type === "number" || ap?.type === "integer";
 
     return (
-      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+      <div className="rounded-lg border border-border bg-surface-subtle p-3.5">
+        <div className="mb-2.5 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {label} (map)
           </span>
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="xs"
             onClick={() => {
               let idx = 1;
               while (Object.prototype.hasOwnProperty.call(mapObj, `key_${idx}`)) idx++;
               onChange(tokens, { ...mapObj, [`key_${idx}`]: isNum ? 0 : "" });
             }}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <Plus className="h-3.5 w-3.5" /> Add Entry
-          </button>
+          </Button>
         </div>
         <div className="flex flex-col gap-2">
           {Object.entries(mapObj).map(([mk, mv], idx) => (
             <div key={mk} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
-              <input
+              <Input
                 id={`${fieldId}-k-${idx}`}
                 name={`${fieldName}/key/${idx}`}
                 type="text"
@@ -160,9 +160,9 @@ export function SchemaFormField({
                   }
                   onChange(tokens, next);
                 }}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                className="h-8 font-mono"
               />
-              <input
+              <Input
                 id={`${fieldId}-v-${idx}`}
                 name={`${fieldName}/val/${idx}`}
                 type={isNum ? "number" : "text"}
@@ -175,20 +175,22 @@ export function SchemaFormField({
                   };
                   onChange(tokens, next);
                 }}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                className="h-8 font-mono"
               />
-              <button
+              <Button
                 type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => {
                   const next = { ...mapObj };
                   delete next[mk];
                   onChange(tokens, next);
                 }}
-                className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 hover:text-red-600"
+                className="h-8 w-8 text-muted-foreground hover:text-rose-500"
                 title="Remove entry"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             </div>
           ))}
         </div>
@@ -199,13 +201,15 @@ export function SchemaFormField({
   if (schema?.type === "array") {
     const arr = Array.isArray(value) ? value : [];
     return (
-      <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3">
-        <div className="mb-2 flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+      <div className="rounded-lg border border-border bg-surface-subtle p-3.5">
+        <div className="mb-2.5 flex items-center justify-between">
+          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             {label} (array)
           </span>
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="xs"
             onClick={() => {
               const itemDefault = defaultForSchema(
                 kind,
@@ -215,26 +219,27 @@ export function SchemaFormField({
               );
               onChange(tokens, [...arr, itemDefault]);
             }}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
           >
             <Plus className="h-3.5 w-3.5" /> Add Item
-          </button>
+          </Button>
         </div>
         <div className="flex flex-col gap-2">
           {arr.map((item, idx) => (
-            <div key={idx} className="rounded-lg border border-slate-200 bg-white p-2.5">
+            <div key={idx} className="rounded-lg border border-border bg-card p-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-mono text-xs font-semibold text-slate-500">#{idx}</span>
-                <button
+                <span className="font-mono text-xs font-semibold text-muted-foreground">#{idx}</span>
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="xs"
                   onClick={() => {
                     const next = arr.filter((_, i) => i !== idx);
                     onChange(tokens, next);
                   }}
-                  className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-red-600"
+                  className="text-muted-foreground hover:text-rose-500"
                 >
                   <Trash2 className="h-3.5 w-3.5" /> Remove
-                </button>
+                </Button>
               </div>
               <SchemaFormField
                 kind={kind}
@@ -254,55 +259,51 @@ export function SchemaFormField({
 
   if (Array.isArray(schema?.enum)) {
     return (
-      <label className="flex flex-col gap-1">
-        <span className="text-xs font-semibold text-slate-600">
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={fieldId} className="text-xs font-semibold text-muted-foreground">
           {label}
           {required ? " *" : ""}
-        </span>
-        <select
+        </label>
+        <NativeSelect
           id={fieldId}
           name={fieldName}
           value={String(value ?? schema.enum[0] ?? "")}
           onChange={(e) => onChange(tokens, e.target.value)}
-          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm"
         >
           {schema.enum.map((ev) => (
             <option key={String(ev)} value={String(ev)}>
               {String(ev)}
             </option>
           ))}
-        </select>
-      </label>
+        </NativeSelect>
+      </div>
     );
   }
 
   if (schema?.type === "boolean") {
     return (
-      <label className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2">
-        <span className="text-xs font-semibold text-slate-700">
+      <div className="flex items-center justify-between rounded-lg border border-border bg-surface-subtle px-3.5 py-2.5">
+        <label htmlFor={fieldId} className="text-xs font-semibold text-foreground cursor-pointer">
           {label}
           {required ? " *" : ""}
-        </span>
-        <input
+        </label>
+        <Switch
           id={fieldId}
-          name={fieldName}
-          type="checkbox"
           checked={Boolean(value)}
-          onChange={(e) => onChange(tokens, e.target.checked)}
-          className="h-4 w-4 accent-blue-600"
+          onCheckedChange={(checked) => onChange(tokens, checked)}
         />
-      </label>
+      </div>
     );
   }
 
   if (schema?.type === "integer" || schema?.type === "number") {
     return (
-      <label className="flex flex-col gap-1">
-        <span className="text-xs font-semibold text-slate-600">
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor={fieldId} className="text-xs font-semibold text-muted-foreground">
           {label}
           {required ? " *" : ""}
-        </span>
-        <input
+        </label>
+        <Input
           id={fieldId}
           name={fieldName}
           type="number"
@@ -315,19 +316,19 @@ export function SchemaFormField({
             }
             onChange(tokens, Number(e.target.value));
           }}
-          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-mono"
+          className="font-mono"
         />
-      </label>
+      </div>
     );
   }
 
   return (
-    <label className="flex flex-col gap-1">
-      <span className="text-xs font-semibold text-slate-600">
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={fieldId} className="text-xs font-semibold text-muted-foreground">
         {label}
         {required ? " *" : ""}
-      </span>
-      <input
+      </label>
+      <Input
         id={fieldId}
         name={fieldName}
         type="text"
@@ -339,8 +340,7 @@ export function SchemaFormField({
             onChange(tokens, e.target.value);
           }
         }}
-        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm"
       />
-    </label>
+    </div>
   );
 }

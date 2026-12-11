@@ -1,9 +1,17 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2, ShieldAlert } from "lucide-react";
-import { ErrorBanner } from "../components/ErrorBanner";
-import { JsonCodeBox } from "../components/JsonCodeBox";
-import { apiRequest, formatEngineError } from "../lib/api";
-import type { MigrationRunResponse, WorkspaceResponse } from "../types/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { JsonCodeBox } from "@/components/JsonCodeBox";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { apiRequest, formatEngineError } from "@/lib/api";
+import type { MigrationRunResponse, WorkspaceResponse } from "@/types/api";
 
 interface MigrateViewProps {
   workspace: WorkspaceResponse;
@@ -83,289 +91,263 @@ export function MigrateView({ workspace, onWorkspaceChanged }: MigrateViewProps)
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Explicit Version Migrations
-        </h1>
-        <p className="text-sm text-slate-500">
-          Upgrade Definitions declaratively across Kind versions, check overlay
-          compatibility, and audit downstream pinned references.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Workspace · Schema Upgrades"
+        headingAs="h1"
+        title="Explicit Version Migrations"
+        description="Upgrade Definitions declaratively across Kind versions, check overlay compatibility, and audit downstream pinned references."
+      />
 
       {banner && <ErrorBanner kind={banner.kind} message={banner.message} />}
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-4">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Migration Artifact
-          </span>
-          <select
-            id="migrate-migration"
-            name="migrateMigration"
-            value={migKey}
-            onChange={(e) => setMigKey(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
-          >
-            {workspace.migrations.length === 0 ? (
-              <option value="">(no migrations in pack)</option>
-            ) : (
-              workspace.migrations.map((m) => (
-                <option key={m.artifact} value={m.artifact}>
-                  {m.artifact} ({m.fromKindVersion} → {m.toKindVersion})
-                </option>
-              ))
-            )}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Source Definition
-          </span>
-          <select
-            id="migrate-target"
-            name="migrateTarget"
-            value={targetRef}
-            onChange={(e) => setTargetRef(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
-          >
-            {workspace.definitions.map((d) => (
-              <option key={d.ref} value={d.ref}>
-                {d.ref} (kindVersion {d.kindVersion})
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            New Definition Version
-          </span>
-          <input
-            id="migrate-new-version"
-            name="migrateNewVersion"
-            type="text"
-            value={newVersion}
-            onChange={(e) => setNewVersion(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            New Overlay Version (optional)
-          </span>
-          <input
-            id="migrate-overlay-version"
-            name="migrateOverlayVersion"
-            type="text"
-            value={newOverlayVersion}
-            onChange={(e) => setNewOverlayVersion(e.target.value)}
-            placeholder="defaults to new version"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
-          />
-        </label>
-      </div>
-
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <h2 className="mb-2.5 text-sm font-semibold text-slate-900">
-          Overlays Targeting {targetRef}
-        </h2>
-        {matchingOverlays.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            No workspace overlays target this Definition.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
-            {matchingOverlays.map((o, idx) => (
-              <label
-                key={o.key}
-                className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 p-2.5"
-              >
-                <input
-                  id={`migrate-overlay-${idx}`}
-                  name="migrateOverlays"
-                  type="checkbox"
-                  checked={checkedOverlays.includes(o.key)}
-                  onChange={(e) =>
-                    setCheckedOverlays((prev) =>
-                      e.target.checked
-                        ? [...prev, o.key]
-                        : prev.filter((k) => k !== o.key),
-                    )
-                  }
-                  className="h-4 w-4 accent-blue-700"
-                />
-                <code className="text-xs text-slate-800">{o.key}</code>
-              </label>
-            ))}
+      <Card>
+        <CardContent className="grid grid-cols-1 gap-3.5 p-5 sm:grid-cols-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="migrate-migration">Migration Artifact</Label>
+            <NativeSelect
+              id="migrate-migration"
+              name="migrateMigration"
+              value={migKey}
+              onChange={(e) => setMigKey(e.target.value)}
+              className="font-mono"
+            >
+              {workspace.migrations.length === 0 ? (
+                <option value="">(no migrations in pack)</option>
+              ) : (
+                workspace.migrations.map((m) => (
+                  <option key={m.artifact} value={m.artifact}>
+                    {m.artifact} ({m.fromKindVersion} → {m.toKindVersion})
+                  </option>
+                ))
+              )}
+            </NativeSelect>
           </div>
-        )}
 
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
+          <div className="space-y-1.5">
+            <Label htmlFor="migrate-target">Source Definition</Label>
+            <NativeSelect
+              id="migrate-target"
+              name="migrateTarget"
+              value={targetRef}
+              onChange={(e) => setTargetRef(e.target.value)}
+              className="font-mono"
+            >
+              {workspace.definitions.map((d) => (
+                <option key={d.ref} value={d.ref}>
+                  {d.ref} (kindVersion {d.kindVersion})
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="migrate-new-version">New Definition Version</Label>
+            <Input
+              id="migrate-new-version"
+              name="migrateNewVersion"
+              type="text"
+              value={newVersion}
+              onChange={(e) => setNewVersion(e.target.value)}
+              className="font-mono"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="migrate-overlay-version">New Overlay Version (optional)</Label>
+            <Input
+              id="migrate-overlay-version"
+              name="migrateOverlayVersion"
+              type="text"
+              value={newOverlayVersion}
+              onChange={(e) => setNewOverlayVersion(e.target.value)}
+              placeholder="defaults to new version"
+              className="font-mono"
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Overlays Targeting {targetRef}</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {matchingOverlays.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No workspace overlays target this Definition.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+              {matchingOverlays.map((o, idx) => (
+                <label
+                  key={o.key}
+                  className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-surface-subtle p-3 hover:bg-surface-hover"
+                >
+                  <input
+                    id={`migrate-overlay-${idx}`}
+                    name="migrateOverlays"
+                    type="checkbox"
+                    checked={checkedOverlays.includes(o.key)}
+                    onChange={(e) =>
+                      setCheckedOverlays((prev) =>
+                        e.target.checked
+                          ? [...prev, o.key]
+                          : prev.filter((k) => k !== o.key),
+                      )
+                    }
+                    className="h-4 w-4 accent-primary"
+                  />
+                  <code className="text-xs text-foreground">{o.key}</code>
+                </label>
+              ))}
+            </div>
+          )}
+        </CardContent>
+        <CardFooter className="justify-start">
+          <Button
             type="button"
+            variant="outline"
             disabled={!migKey}
             onClick={() => void runMigration(false)}
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
             Dry-Run Migration
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             disabled={!result?.compatible}
             onClick={() => void runMigration(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-45"
           >
             Apply Migration <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </div>
-      </div>
+          </Button>
+        </CardFooter>
+      </Card>
 
       {result && (
-        <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <JsonCodeBox
-                title="Migrated Definition Snapshot"
-                value={result.definition}
-                downloadName={`${result.definition.metadata.id}_v${result.definition.metadata.version}.json`}
-              />
-            </div>
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <Card>
+              <CardContent className="p-5">
+                <JsonCodeBox
+                  title="Migrated Definition Snapshot"
+                  value={result.definition}
+                  downloadName={`${result.definition.metadata.id}_v${result.definition.metadata.version}.json`}
+                />
+              </CardContent>
+            </Card>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <h2 className="mb-3 text-sm font-semibold text-slate-900">
-                Field Changes
-              </h2>
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
-                    <th className="px-2.5 py-2">Pointer</th>
-                    <th className="px-2.5 py-2">Op</th>
-                    <th className="px-2.5 py-2">Before</th>
-                    <th className="px-2.5 py-2">After</th>
-                  </tr>
-                </thead>
-                <tbody>
+            <Card className="overflow-hidden">
+              <CardHeader>
+                <CardTitle>Field Changes</CardTitle>
+              </CardHeader>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Pointer</TableHead>
+                    <TableHead>Op</TableHead>
+                    <TableHead>Before</TableHead>
+                    <TableHead>After</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {result.fieldChanges.map((fc) => (
-                    <tr key={fc.path} className="border-b border-slate-100">
-                      <td className="px-2.5 py-2 font-mono">{fc.path}</td>
-                      <td className="px-2.5 py-2">
-                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                          {fc.op}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2 font-mono">
+                    <TableRow key={fc.path}>
+                      <TableCell className="font-mono">{fc.path}</TableCell>
+                      <TableCell>
+                        <Badge variant="brand">{fc.op}</Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-muted-foreground">
                         {JSON.stringify(fc.before)}
-                      </td>
-                      <td className="px-2.5 py-2 font-mono">
-                        {JSON.stringify(fc.after)}
-                      </td>
-                    </tr>
+                      </TableCell>
+                      <TableCell className="font-mono">{JSON.stringify(fc.after)}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableBody>
+              </Table>
+            </Card>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-900">
-                Overlay Retargeting &amp; Compatibility
-              </h2>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                  result.compatible
-                    ? "bg-emerald-50 text-emerald-700"
-                    : "bg-red-50 text-red-700"
-                }`}
-              >
+          <Card className="overflow-hidden">
+            <CardHeader className="items-center">
+              <CardTitle>Overlay Retargeting &amp; Compatibility</CardTitle>
+              <Badge variant={result.compatible ? "success" : "destructive"}>
                 {result.compatible ? (
                   <CheckCircle2 className="h-3.5 w-3.5" />
                 ) : (
                   <ShieldAlert className="h-3.5 w-3.5" />
                 )}
-                {result.compatible
-                  ? "All Checked Overlays Compatible"
-                  : "Blocked Overlay Detected"}
-              </span>
-            </div>
+                {result.compatible ? "All Checked Overlays Compatible" : "Blocked Overlay Detected"}
+              </Badge>
+            </CardHeader>
             {result.overlays.length === 0 ? (
-              <p className="text-xs text-slate-500">No overlays checked.</p>
+              <CardContent>
+                <p className="text-xs text-muted-foreground">No overlays checked.</p>
+              </CardContent>
             ) : (
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
-                    <th className="px-2.5 py-2">Source Overlay</th>
-                    <th className="px-2.5 py-2">Status</th>
-                    <th className="px-2.5 py-2">Detail / Error</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Source Overlay</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Detail / Error</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {result.overlays.map((o) => (
-                    <tr key={o.sourceOverlay} className="border-b border-slate-100">
-                      <td className="px-2.5 py-2 font-mono">{o.sourceOverlay}</td>
-                      <td className="px-2.5 py-2">
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                            o.compatible
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-red-50 text-red-700"
-                          }`}
-                        >
+                    <TableRow key={o.sourceOverlay}>
+                      <TableCell className="font-mono">{o.sourceOverlay}</TableCell>
+                      <TableCell>
+                        <Badge variant={o.compatible ? "success" : "destructive"}>
                           {o.compatible ? "PASS" : "BLOCKED"}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2 font-mono">
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-muted-foreground">
                         {o.compatible && o.migratedOverlay
                           ? `${o.migratedOverlay.metadata.id}@${o.migratedOverlay.metadata.version}`
                           : formatEngineError(o.error)}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             )}
-          </div>
+          </Card>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            <h2 className="mb-3 text-sm font-semibold text-slate-900">
-              Downstream Dependents Still Pinning Source
-            </h2>
+          <Card className="overflow-hidden">
+            <CardHeader>
+              <CardTitle>Downstream Dependents Still Pinning Source</CardTitle>
+            </CardHeader>
             {result.dependents.length === 0 ? (
-              <p className="text-xs text-slate-500">
-                No downstream snapshots reference {targetRef}.
-              </p>
+              <CardContent>
+                <p className="text-xs text-muted-foreground">
+                  No downstream snapshots reference {targetRef}.
+                </p>
+              </CardContent>
             ) : (
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
-                    <th className="px-2.5 py-2">Dependent</th>
-                    <th className="px-2.5 py-2">Path</th>
-                    <th className="px-2.5 py-2">Current Pinned Ref</th>
-                    <th className="px-2.5 py-2">Suggested New Ref</th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Dependent</TableHead>
+                    <TableHead>Path</TableHead>
+                    <TableHead>Current Pinned Ref</TableHead>
+                    <TableHead>Suggested New Ref</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
                   {result.dependents.map((d, idx) => (
-                    <tr key={idx} className="border-b border-slate-100 font-mono">
-                      <td className="px-2.5 py-2">
-                        {d.definition.kind}/{d.definition.id}@
-                        {d.definition.version}
-                      </td>
-                      <td className="px-2.5 py-2">{d.path}</td>
-                      <td className="px-2.5 py-2">{d.currentRef.version}</td>
-                      <td className="px-2.5 py-2 text-blue-700">
-                        {d.newRef.version}
-                      </td>
-                    </tr>
+                    <TableRow key={idx} className="font-mono">
+                      <TableCell>
+                        {d.definition.kind}/{d.definition.id}@{d.definition.version}
+                      </TableCell>
+                      <TableCell>{d.path}</TableCell>
+                      <TableCell className="text-muted-foreground">{d.currentRef.version}</TableCell>
+                      <TableCell className="text-accent-text">{d.newRef.version}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             )}
-          </div>
+          </Card>
         </div>
       )}
     </div>

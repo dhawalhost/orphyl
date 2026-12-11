@@ -92,6 +92,24 @@ func TestStudioEmbeddedUIAndWorkspaceEndpoints(t *testing.T) {
 		}
 	}
 
+	// Official Orphyl brand favicons, webmanifest, and self-hosted Montserrat font
+	favSVG := doJSON(t, h, http.MethodGet, "/favicon.svg", nil)
+	if favSVG.Code != http.StatusOK || !strings.Contains(favSVG.Body.String(), "<svg") {
+		t.Fatalf("GET /favicon.svg failed: status=%d", favSVG.Code)
+	}
+	favICO := doJSON(t, h, http.MethodGet, "/favicon.ico", nil)
+	if favICO.Code != http.StatusOK || favICO.Body.Len() == 0 {
+		t.Fatalf("GET /favicon.ico failed: status=%d len=%d", favICO.Code, favICO.Body.Len())
+	}
+	manifest := doJSON(t, h, http.MethodGet, "/site.webmanifest", nil)
+	if manifest.Code != http.StatusOK || !strings.Contains(manifest.Body.String(), "Orphyl Studio") {
+		t.Fatalf("GET /site.webmanifest failed: status=%d body=%q", manifest.Code, manifest.Body.String())
+	}
+	fontRec := doJSON(t, h, http.MethodGet, "/fonts/montserrat-400.woff2", nil)
+	if fontRec.Code != http.StatusOK || !bytes.HasPrefix(fontRec.Body.Bytes(), []byte("wOF2")) {
+		t.Fatalf("GET /fonts/montserrat-400.woff2 failed: status=%d len=%d", fontRec.Code, fontRec.Body.Len())
+	}
+
 	// Unknown /api route returns 404 JSON instead of index HTML
 	api404 := doJSON(t, h, http.MethodGet, "/api/v1/does-not-exist", nil)
 	if api404.Code != http.StatusNotFound {

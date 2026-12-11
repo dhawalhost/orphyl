@@ -1,16 +1,23 @@
 import { useEffect, useState } from "react";
 import { Play } from "lucide-react";
-import { DagGraph } from "../components/DagGraph";
-import { ErrorBanner } from "../components/ErrorBanner";
-import { JsonCodeBox } from "../components/JsonCodeBox";
-import { ScopeEditor, formatScope } from "../components/ScopeEditor";
-import { apiRequest } from "../lib/api";
+import { DagGraph } from "@/components/DagGraph";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { JsonCodeBox } from "@/components/JsonCodeBox";
+import { ScopeEditor, formatScope } from "@/components/ScopeEditor";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { apiRequest } from "@/lib/api";
 import type {
   GraphResponse,
   ResolveResponse,
   Scope,
   WorkspaceResponse,
-} from "../types/api";
+} from "@/types/api";
 
 interface ResolveViewProps {
   workspace: WorkspaceResponse;
@@ -98,172 +105,171 @@ export function ResolveView({ workspace }: ResolveViewProps) {
   const diff = resolveRes?.diff;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Graph, Resolution &amp; Provenance
-        </h1>
-        <p className="text-sm text-slate-500">
-          Inspect exact-version DAG edges, compose ordered stacked overlays,
-          and audit RFC 6901 leaf provenance.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Workspace · Definition Graph"
+        headingAs="h1"
+        title="Graph, Resolution & Provenance"
+        description="Inspect exact-version DAG edges, compose ordered stacked overlays, and audit RFC 6901 leaf provenance."
+      />
 
       <ErrorBanner kind="error" message={error} />
 
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Root Definition
-          </span>
-          <select
-            id="resolve-root"
-            name="resolveRoot"
-            value={root}
-            onChange={(e) => setRoot(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm"
-          >
-            {workspace.definitions.map((d) => (
-              <option key={d.ref} value={d.ref}>
-                {d.ref} (kindVersion {d.kindVersion})
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <ScopeEditor scope={scope} onChange={setScope} defaultKey="tenant" />
-
-        <button
-          type="button"
-          onClick={() => void runResolve()}
-          disabled={loading}
-          className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-        >
-          <Play className="h-4 w-4" />
-          {loading ? "Resolving..." : "Resolve Graph"}
-        </button>
-      </div>
-
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <div className="mb-2.5 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Explicit Overlays in Workspace
-          </h2>
-          <span className="text-xs text-slate-500">
-            Click order defines stack precedence (later overrides earlier per path)
-          </span>
-        </div>
-        {workspace.overlays.length === 0 ? (
-          <p className="text-xs text-slate-500">
-            No overlays loaded. Use Overlay Builder to author one.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
-            {workspace.overlays.map((o, idx) => {
-              const targetStr = `${o.target.kind}/${o.target.id}@${o.target.version}`;
-              const scopeSummary = formatScope(o.scope);
-              const orderIdx = selectedOverlays.indexOf(o.key);
-              return (
-                <label
-                  key={o.key}
-                  className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-2.5 hover:bg-slate-100/70"
-                >
-                  <input
-                    id={`resolve-overlay-${idx}`}
-                    name="resolveOverlayKeys"
-                    type="checkbox"
-                    checked={orderIdx >= 0}
-                    onChange={() => toggleOverlay(o.key, o.scope)}
-                    className="mt-0.5 h-4 w-4 accent-blue-700"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-mono text-xs font-semibold text-slate-800">
-                        {o.key}
-                      </span>
-                      {orderIdx >= 0 && (
-                        <span className="shrink-0 rounded-full bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-blue-700">
-                          #{orderIdx + 1}
-                        </span>
-                      )}
-                    </div>
-                    <div className="truncate text-xs text-slate-500">
-                      target: <span className="font-mono">{targetStr}</span> |{" "}
-                      {scopeSummary}
-                    </div>
-                  </div>
-                </label>
-              );
-            })}
+      <Card>
+        <CardContent className="grid grid-cols-1 gap-4 p-5 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
+          <div className="space-y-1.5">
+            <Label htmlFor="resolve-root">Root Definition</Label>
+            <NativeSelect
+              id="resolve-root"
+              name="resolveRoot"
+              value={root}
+              onChange={(e) => setRoot(e.target.value)}
+              className="font-mono"
+            >
+              {workspace.definitions.map((d) => (
+                <option key={d.ref} value={d.ref}>
+                  {d.ref} (kindVersion {d.kindVersion})
+                </option>
+              ))}
+            </NativeSelect>
           </div>
-        )}
-      </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Dependency Graph (DAG)
-          </h2>
-          {graph && (
-            <span className="text-xs text-slate-500">
-              {Object.keys(graph.edges).length} nodes • topological dependencies:{" "}
-              {graph.dependencies.length}
-            </span>
+          <ScopeEditor scope={scope} onChange={setScope} defaultKey="tenant" />
+
+          <Button
+            type="button"
+            onClick={() => void runResolve()}
+            disabled={loading}
+            className="lg:mt-5"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {loading ? "Resolving..." : "Resolve Graph"}
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="items-center">
+          <div>
+            <CardTitle>Explicit Overlays in Workspace</CardTitle>
+            <CardDescription>Click order defines stack precedence (later overrides earlier per path)</CardDescription>
+          </div>
+          <Badge variant="mono">{selectedOverlays.length} selected</Badge>
+        </CardHeader>
+        <CardContent>
+          {workspace.overlays.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              No overlays loaded. Use Overlay Builder to author one.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+              {workspace.overlays.map((o, idx) => {
+                const targetStr = `${o.target.kind}/${o.target.id}@${o.target.version}`;
+                const scopeSummary = formatScope(o.scope);
+                const orderIdx = selectedOverlays.indexOf(o.key);
+                return (
+                  <label
+                    key={o.key}
+                    className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border bg-surface-subtle p-3 transition-colors hover:bg-surface-hover"
+                  >
+                    <input
+                      id={`resolve-overlay-${idx}`}
+                      name="resolveOverlayKeys"
+                      type="checkbox"
+                      checked={orderIdx >= 0}
+                      onChange={() => toggleOverlay(o.key, o.scope)}
+                      className="mt-0.5 h-4 w-4 accent-primary"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate font-mono text-xs font-semibold text-foreground">
+                          {o.key}
+                        </span>
+                        {orderIdx >= 0 && (
+                          <Badge variant="brand" className="shrink-0 font-mono text-[10px]">
+                            #{orderIdx + 1}
+                          </Badge>
+                        )}
+                      </div>
+                      <div className="truncate text-xs text-muted-foreground">
+                        target: <span className="font-mono">{targetStr}</span>
+                        {scopeSummary ? ` | ${scopeSummary}` : ""}
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
           )}
-        </div>
-        <DagGraph
-          graph={graph}
-          resolved={resolveRes?.resolved ?? null}
-          selectedNode={selectedNode}
-          onSelectNode={setSelectedNode}
-        />
-      </div>
+        </CardContent>
+      </Card>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-              Inspecting Node
-            </span>
-            <select
+      <Card>
+        <CardHeader className="items-center">
+          <CardTitle>Dependency Graph (DAG)</CardTitle>
+          {graph && (
+            <Badge variant="mono">
+              {Object.keys(graph.edges).length} nodes • deps: {graph.dependencies.length}
+            </Badge>
+          )}
+        </CardHeader>
+        <CardContent>
+          <DagGraph
+            graph={graph}
+            resolved={resolveRes?.resolved ?? null}
+            selectedNode={selectedNode}
+            onSelectNode={setSelectedNode}
+          />
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="items-center">
+            <CardTitle>Inspecting Node</CardTitle>
+            <NativeSelect
               id="resolve-inspect-node"
               name="inspectNode"
               value={selectedNode}
               onChange={(e) => setSelectedNode(e.target.value)}
-              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-mono"
+              containerClassName="w-auto min-w-[220px]"
+              className="h-8 font-mono"
             >
               {nodeKeys.map((k) => (
                 <option key={k} value={k}>
                   {k}
                 </option>
               ))}
-            </select>
-          </div>
-          {activeNode ? (
-            <JsonCodeBox
-              title="Effective Definition Spec"
-              value={activeNode.definition.spec}
-              downloadName={`${activeNode.definition.metadata.id}_v${activeNode.definition.metadata.version}_resolved.json`}
-            />
-          ) : (
-            <div className="text-xs text-slate-500">No node selected.</div>
-          )}
-        </div>
+            </NativeSelect>
+          </CardHeader>
+          <CardContent>
+            {activeNode ? (
+              <JsonCodeBox
+                title="Effective Definition Spec"
+                value={activeNode.definition.spec}
+                downloadName={`${activeNode.definition.metadata.id}_v${activeNode.definition.metadata.version}_resolved.json`}
+              />
+            ) : (
+              <div className="text-xs text-muted-foreground">No node selected.</div>
+            )}
+          </CardContent>
+        </Card>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-900">
-            Leaf Provenance (RFC 6901)
-          </h2>
-          <div className="max-h-96 overflow-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
-                  <th className="px-2.5 py-2">Pointer</th>
-                  <th className="px-2.5 py-2">Source</th>
-                  <th className="px-2.5 py-2">Attribution</th>
-                </tr>
-              </thead>
-              <tbody>
+        <Card className="overflow-hidden">
+          <CardHeader>
+            <CardTitle>Leaf Provenance (RFC 6901)</CardTitle>
+            <Badge variant="mono">{provKeys.length} path(s)</Badge>
+          </CardHeader>
+          <div className="max-h-[420px] overflow-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Pointer</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead>Attribution</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {provKeys.map((ptr) => {
                   const p = activeNode!.provenance[ptr];
                   const isOv = p.source === "overlay";
@@ -272,89 +278,65 @@ export function ResolveView({ workspace }: ResolveViewProps) {
                     ? `${p.overlay ?? ""}${scopeStr ? ` (${scopeStr})` : ""}`
                     : p.definition ?? "";
                   return (
-                    <tr key={ptr} className="border-b border-slate-100">
-                      <td className="px-2.5 py-2 font-mono">{ptr}</td>
-                      <td className="px-2.5 py-2">
-                        <span
-                          className={`inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                            isOv
-                              ? "bg-blue-50 text-blue-700"
-                              : "bg-slate-100 text-slate-600"
-                          }`}
-                        >
-                          {p.source}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2 font-mono text-slate-600">
-                        {attr}
-                      </td>
-                    </tr>
+                    <TableRow key={ptr}>
+                      <TableCell className="font-mono">{ptr}</TableCell>
+                      <TableCell>
+                        <Badge variant={isOv ? "brand" : "default"}>{p.source}</Badge>
+                      </TableCell>
+                      <TableCell className="font-mono text-muted-foreground">{attr}</TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
-        </div>
+        </Card>
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-white p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Graph Diff vs. Base
-          </h2>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-              diff?.changed
-                ? "bg-blue-50 text-blue-700"
-                : "bg-slate-100 text-slate-600"
-            }`}
-          >
-            {diff?.changed
-              ? `${diff.nodes.length} Node(s) Modified`
-              : "Unchanged vs Base"}
-          </span>
-        </div>
+      <Card className="overflow-hidden">
+        <CardHeader className="items-center">
+          <CardTitle>Graph Diff vs. Base</CardTitle>
+          <Badge variant={diff?.changed ? "brand" : "default"}>
+            {diff?.changed ? `${diff.nodes.length} Node(s) Modified` : "Unchanged vs Base"}
+          </Badge>
+        </CardHeader>
         {!diff?.changed ? (
-          <p className="text-xs text-slate-500">
-            Effective graph matches base snapshots (no overlay differences).
-          </p>
+          <CardContent>
+            <p className="text-xs text-muted-foreground">
+              Effective graph matches base snapshots (no overlay differences).
+            </p>
+          </CardContent>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
-                  <th className="px-2.5 py-2">Node</th>
-                  <th className="px-2.5 py-2">Pointer</th>
-                  <th className="px-2.5 py-2">Op</th>
-                  <th className="px-2.5 py-2">Before</th>
-                  <th className="px-2.5 py-2">After</th>
-                </tr>
-              </thead>
-              <tbody>
-                {diff.nodes.flatMap((n) =>
-                  (n.fieldChanges ?? []).map((fc) => (
-                    <tr key={`${n.key}:${fc.path}`} className="border-b border-slate-100">
-                      <td className="px-2.5 py-2 font-mono">{n.key}</td>
-                      <td className="px-2.5 py-2 font-mono">{fc.path}</td>
-                      <td className="px-2.5 py-2">
-                        <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                          {fc.op}
-                        </span>
-                      </td>
-                      <td className="px-2.5 py-2 font-mono">
-                        {JSON.stringify(fc.before)}
-                      </td>
-                      <td className="px-2.5 py-2 font-mono">
-                        {JSON.stringify(fc.after)}
-                      </td>
-                    </tr>
-                  )),
-                )}
-              </tbody>
-            </table>
-          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Node</TableHead>
+                <TableHead>Pointer</TableHead>
+                <TableHead>Op</TableHead>
+                <TableHead>Before</TableHead>
+                <TableHead>After</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {diff.nodes.flatMap((n) =>
+                (n.fieldChanges ?? []).map((fc) => (
+                  <TableRow key={`${n.key}:${fc.path}`}>
+                    <TableCell className="font-mono">{n.key}</TableCell>
+                    <TableCell className="font-mono">{fc.path}</TableCell>
+                    <TableCell>
+                      <Badge variant="brand">{fc.op}</Badge>
+                    </TableCell>
+                    <TableCell className="font-mono text-muted-foreground">
+                      {JSON.stringify(fc.before)}
+                    </TableCell>
+                    <TableCell className="font-mono">{JSON.stringify(fc.after)}</TableCell>
+                  </TableRow>
+                )),
+              )}
+            </TableBody>
+          </Table>
         )}
-      </div>
+      </Card>
     </div>
   );
 }

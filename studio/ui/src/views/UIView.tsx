@@ -1,17 +1,34 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Play, XCircle } from "lucide-react";
-import { ErrorBanner } from "../components/ErrorBanner";
-import { JsonCodeBox } from "../components/JsonCodeBox";
-import { OverlayPicker } from "../components/OverlayPicker";
-import { ProvenanceList } from "../components/ProvenanceList";
-import { ScopeEditor } from "../components/ScopeEditor";
-import { apiRequest, parsePointer } from "../lib/api";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  LayoutTemplate,
+  Play,
+  XCircle,
+} from "lucide-react";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { JsonCodeBox } from "@/components/JsonCodeBox";
+import { OverlayPicker } from "@/components/OverlayPicker";
+import { ProvenanceList } from "@/components/ProvenanceList";
+import { ScopeEditor } from "@/components/ScopeEditor";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { apiRequest, parsePointer } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type {
   DefinitionItem,
   Scope,
   UIEvaluateResponse,
   WorkspaceResponse,
-} from "../types/api";
+} from "@/types/api";
 
 interface UIViewProps {
   workspace: WorkspaceResponse;
@@ -270,39 +287,38 @@ export function UIView({ workspace }: UIViewProps) {
           const hasWarnings = Boolean(f.warnings?.length);
 
           return (
-            <div key={f.id} className={`col-span-1 ${widthClass(f.width)}`}>
-              <div className="flex flex-col gap-1">
-                <label
-                  htmlFor={ctrlId}
-                  className="text-xs font-semibold text-slate-700"
-                >
+            <div key={f.id} className={cn("col-span-1", widthClass(f.width))}>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={ctrlId} className="text-xs">
                   {f.label || f.id}
                   {f.required && (
-                    <span className="ml-0.5 text-red-600">*</span>
+                    <span className="ml-0.5 text-rose-600 dark:text-rose-400">
+                      *
+                    </span>
                   )}
-                </label>
+                </Label>
 
                 {f.type === "display" ? (
                   <div
                     id={ctrlId}
-                    className="rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-2 font-mono text-xs text-slate-800"
+                    className="rounded-md border border-border bg-surface-subtle px-2.5 py-2 font-mono text-xs text-foreground"
                   >
                     {strVal || "-"}
                   </div>
                 ) : f.type === "boolean" ? (
-                  <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs">
-                    <input
+                  <label
+                    htmlFor={ctrlId}
+                    className="flex cursor-pointer items-center gap-2.5 rounded-md border border-border bg-card px-2.5 py-2 text-xs"
+                  >
+                    <Switch
                       id={ctrlId}
-                      name={ctrlName}
-                      type="checkbox"
                       disabled={f.disabled || f.readOnly}
                       checked={Boolean(f.value)}
-                      onChange={(e) =>
-                        updatePreviewField(f.name, e.target.checked)
+                      onCheckedChange={(checked) =>
+                        updatePreviewField(f.name, checked)
                       }
-                      className="h-4 w-4 accent-blue-700"
                     />
-                    <span className="text-slate-600">
+                    <span className="text-muted-foreground">
                       {f.helpText || f.id}
                     </span>
                   </label>
@@ -313,7 +329,7 @@ export function UIView({ workspace }: UIViewProps) {
                       optionValuesEqual(opt.value, f.value),
                     );
                     return (
-                      <select
+                      <NativeSelect
                         id={ctrlId}
                         name={ctrlName}
                         disabled={f.disabled || f.readOnly}
@@ -328,11 +344,9 @@ export function UIView({ workspace }: UIViewProps) {
                             updatePreviewField(f.name, opt.value);
                           }
                         }}
-                        className={`rounded-lg border px-2.5 py-2 text-sm ${
-                          hasErrors
-                            ? "border-red-300 bg-red-50/40"
-                            : "border-slate-200 bg-white"
-                        } disabled:bg-slate-100`}
+                        className={cn(
+                          hasErrors && "border-rose-500 bg-rose-500/5",
+                        )}
                       >
                         <option value="">-- select --</option>
                         {opts.map((opt, idx) => (
@@ -344,20 +358,21 @@ export function UIView({ workspace }: UIViewProps) {
                             {opt.label}
                           </option>
                         ))}
-                      </select>
+                      </NativeSelect>
                     );
                   })()
                 ) : f.type === "multiselect" ? (
                   <div
                     id={ctrlId}
-                    className={`flex flex-wrap gap-2 rounded-lg border p-2 ${
+                    className={cn(
+                      "flex flex-wrap gap-2 rounded-md border p-2",
                       hasErrors
-                        ? "border-red-300 bg-red-50/40"
-                        : "border-slate-200 bg-white"
-                    }`}
+                        ? "border-rose-500 bg-rose-500/5"
+                        : "border-border bg-card",
+                    )}
                   >
                     {(f.options ?? []).length === 0 ? (
-                      <span className="text-xs text-slate-400">
+                      <span className="text-xs text-muted-foreground">
                         No options available
                       </span>
                     ) : (
@@ -373,13 +388,14 @@ export function UIView({ workspace }: UIViewProps) {
                           <label
                             key={idx}
                             htmlFor={chipId}
-                            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs ${
+                            className={cn(
+                              "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors",
                               opt.disabled || f.disabled || f.readOnly
-                                ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                                ? "cursor-not-allowed border-border bg-surface-subtle text-muted-foreground opacity-60"
                                 : isChecked
-                                  ? "cursor-pointer border-blue-300 bg-blue-50 text-blue-800"
-                                  : "cursor-pointer border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-                            }`}
+                                  ? "cursor-pointer border-primary/40 bg-primary/10 text-accent-text"
+                                  : "cursor-pointer border-border bg-surface-subtle text-foreground hover:bg-surface-hover",
+                            )}
                           >
                             <input
                               id={chipId}
@@ -414,7 +430,7 @@ export function UIView({ workspace }: UIViewProps) {
                                   ...kept,
                                 ]);
                               }}
-                              className="h-3.5 w-3.5 accent-blue-700"
+                              className="h-3.5 w-3.5 accent-[var(--primary)]"
                             />
                             <span>{opt.label}</span>
                           </label>
@@ -423,7 +439,7 @@ export function UIView({ workspace }: UIViewProps) {
                     )}
                   </div>
                 ) : f.type === "textarea" ? (
-                  <textarea
+                  <Textarea
                     id={ctrlId}
                     name={ctrlName}
                     rows={3}
@@ -432,12 +448,12 @@ export function UIView({ workspace }: UIViewProps) {
                     placeholder={f.placeholder}
                     value={strVal}
                     onChange={(e) => updatePreviewField(f.name, e.target.value)}
-                    className={`rounded-lg border px-2.5 py-2 text-sm ${
-                      hasErrors ? "border-red-300 bg-red-50/40" : "border-slate-200 bg-white"
-                    } disabled:bg-slate-100`}
+                    className={cn(
+                      hasErrors && "border-rose-500 bg-rose-500/5",
+                    )}
                   />
                 ) : (
-                  <input
+                  <Input
                     id={ctrlId}
                     name={ctrlName}
                     type={
@@ -464,14 +480,14 @@ export function UIView({ workspace }: UIViewProps) {
                         updatePreviewField(f.name, e.target.value);
                       }
                     }}
-                    className={`rounded-lg border px-2.5 py-2 text-sm ${
-                      hasErrors ? "border-red-300 bg-red-50/40" : "border-slate-200 bg-white"
-                    } disabled:bg-slate-100`}
+                    className={cn(
+                      hasErrors && "border-rose-500 bg-rose-500/5",
+                    )}
                   />
                 )}
 
                 {f.helpText && f.type !== "boolean" && (
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-muted-foreground">
                     {f.helpText}
                   </span>
                 )}
@@ -479,7 +495,7 @@ export function UIView({ workspace }: UIViewProps) {
                   f.errors?.map((msg, idx) => (
                     <span
                       key={idx}
-                      className="flex items-center gap-1 text-[11px] font-medium text-red-700"
+                      className="flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400"
                     >
                       <XCircle className="h-3 w-3 shrink-0" />
                       {msg}
@@ -489,7 +505,7 @@ export function UIView({ workspace }: UIViewProps) {
                   f.warnings?.map((msg, idx) => (
                     <span
                       key={idx}
-                      className="flex items-center gap-1 text-[11px] font-medium text-amber-700"
+                      className="flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400"
                     >
                       <AlertTriangle className="h-3 w-3 shrink-0" />
                       {msg}
@@ -504,228 +520,227 @@ export function UIView({ workspace }: UIViewProps) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Dynamic UI Playground
-        </h1>
-        <p className="text-sm text-slate-500">
-          Evaluate versioned UI specs and overlays against runtime state to
-          inspect dynamic visibility, calculated defaults, validations, live
-          form preview, and field/parameter provenance.
-        </p>
-      </div>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        headingAs="h1"
+        title="Dynamic UI Playground"
+        description="Evaluate versioned UI specs and overlays against runtime state to inspect dynamic visibility, calculated defaults, validations, live form preview, and field/parameter provenance."
+      />
 
       <ErrorBanner kind="error" message={error} />
 
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            UI Spec Definition
-          </span>
-          <select
-            id="ui-root"
-            name="uiRoot"
-            value={root}
-            onChange={(e) => setRoot(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-sm"
+      <Card>
+        <CardContent className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="ui-root">UI Spec Definition</Label>
+            <NativeSelect
+              id="ui-root"
+              name="uiRoot"
+              value={root}
+              onChange={(e) => setRoot(e.target.value)}
+              className="font-mono"
+            >
+              {candidates.map((d) => (
+                <option key={d.ref} value={d.ref}>
+                  {d.ref}
+                  {isUIDefinition(d) ? "" : " (non-ui)"}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+
+          <ScopeEditor scope={scope} onChange={setScope} defaultKey="region" />
+
+          <Button
+            type="button"
+            disabled={!root || loading}
+            onClick={() => void runEvaluate()}
+            className="lg:mt-5"
           >
-            {candidates.map((d) => (
-              <option key={d.ref} value={d.ref}>
-                {d.ref}
-                {isUIDefinition(d) ? "" : " (non-ui)"}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <ScopeEditor scope={scope} onChange={setScope} defaultKey="region" />
-
-        <button
-          type="button"
-          disabled={!root || loading}
-          onClick={() => void runEvaluate()}
-          className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-        >
-          <Play className="h-4 w-4" />
-          {loading ? "Evaluating..." : "Evaluate UI"}
-        </button>
-      </div>
+            <Play className="h-4 w-4" />
+            {loading ? "Evaluating..." : "Evaluate UI"}
+          </Button>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">
-              Runtime State JSON Input
-            </h2>
-            <div className="flex flex-wrap gap-1">
-              {PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() =>
-                    setInputText(JSON.stringify(preset.payload, null, 2))
-                  }
-                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <textarea
-            id="ui-input"
-            name="uiInput"
-            rows={11}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs"
-          />
-          <OverlayPicker
-            overlays={workspace.overlays}
-            selectedOverlays={selectedOverlays}
-            onToggle={toggleOverlay}
-          />
-        </div>
-
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          {!result ? (
-            <div className="py-12 text-center text-xs text-slate-500">
-              Click <strong>Evaluate UI</strong> to render the live interactive
-              preview and inspect resolved field states, validations, and
-              provenance.
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900">
-                    {result.title}
-                  </h2>
-                  {result.description && (
-                    <p className="text-xs text-slate-500">
-                      {result.description}
-                    </p>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono font-semibold text-slate-700">
-                    {result.layout}
-                  </span>
-                  {result.valid ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Valid
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2.5 py-0.5 font-semibold text-red-700">
-                      <XCircle className="h-3.5 w-3.5" />
-                      {result.errors?.length ?? 0} error(s)
-                    </span>
-                  )}
-                </div>
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-sm">Runtime State JSON Input</CardTitle>
+              <div className="flex flex-wrap gap-1">
+                {PRESETS.map((preset) => (
+                  <Button
+                    key={preset.label}
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() =>
+                      setInputText(JSON.stringify(preset.payload, null, 2))
+                    }
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
               </div>
+            </div>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <Textarea
+              id="ui-input"
+              name="uiInput"
+              rows={11}
+              mono
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              className="bg-surface-subtle text-xs"
+            />
+            <OverlayPicker
+              overlays={workspace.overlays}
+              selectedOverlays={selectedOverlays}
+              onToggle={toggleOverlay}
+            />
+          </CardContent>
+        </Card>
 
-              <div className="flex flex-col gap-4 rounded-lg border border-slate-200 bg-slate-50/70 p-3.5">
-                {hiddenSectionFields.length > 0 &&
-                  renderFieldGroup(hiddenSectionFields)}
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-4">
+            {!result ? (
+              <EmptyState
+                icon={<LayoutTemplate className="h-5 w-5" />}
+                title="No UI spec evaluated yet"
+                description="Click Evaluate UI to render the live interactive preview and inspect resolved field states, validations, and provenance."
+              />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold text-foreground">
+                      {result.title}
+                    </h2>
+                    {result.description && (
+                      <p className="text-xs text-muted-foreground">
+                        {result.description}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="mono">{result.layout}</Badge>
+                    {result.valid ? (
+                      <Badge variant="success" className="gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Valid
+                      </Badge>
+                    ) : (
+                      <Badge variant="destructive" className="gap-1">
+                        <XCircle className="h-3.5 w-3.5" />
+                        {result.errors?.length ?? 0} error(s)
+                      </Badge>
+                    )}
+                  </div>
+                </div>
 
-                {visibleSections.map((sec) => {
-                  const secFields = visibleFields.filter(
-                    (f) => f.section === sec.id,
-                  );
-                  if (secFields.length === 0) return null;
-                  return (
-                    <div
-                      key={sec.id}
-                      className="rounded-lg border border-slate-200 bg-white p-3"
-                    >
-                      <div className="mb-2.5">
-                        <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                          {sec.title || sec.id}
-                        </h3>
-                        {sec.description && (
-                          <p className="text-[11px] text-slate-500">
-                            {sec.description}
-                          </p>
-                        )}
+                <div className="flex flex-col gap-4 rounded-lg border border-border bg-surface-subtle p-3.5">
+                  {hiddenSectionFields.length > 0 &&
+                    renderFieldGroup(hiddenSectionFields)}
+
+                  {visibleSections.map((sec) => {
+                    const secFields = visibleFields.filter(
+                      (f) => f.section === sec.id,
+                    );
+                    if (secFields.length === 0) return null;
+                    return (
+                      <div
+                        key={sec.id}
+                        className="rounded-lg border border-border bg-card p-3"
+                      >
+                        <div className="mb-2.5">
+                          <h3 className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                            {sec.title || sec.id}
+                          </h3>
+                          {sec.description && (
+                            <p className="text-[11px] text-muted-foreground">
+                              {sec.description}
+                            </p>
+                          )}
+                        </div>
+                        {renderFieldGroup(secFields)}
                       </div>
-                      {renderFieldGroup(secFields)}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
 
-                {visibleActions.length > 0 && (
-                  <div className="flex flex-wrap justify-end gap-2 pt-1">
-                    {visibleActions.map((act) => {
-                      const variantClass =
-                        act.variant === "primary"
-                          ? "bg-blue-700 text-white hover:bg-blue-800"
-                          : act.variant === "danger"
-                            ? "bg-red-600 text-white hover:bg-red-700"
-                            : act.variant === "ghost"
-                              ? "text-slate-600 hover:bg-slate-200"
-                              : "border border-slate-200 bg-white text-slate-800 hover:bg-slate-100";
-                      const baseClass = `rounded-lg px-3.5 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-45 ${variantClass}`;
-                      if (
-                        act.kind === "link" &&
-                        !act.disabled &&
-                        isSafeHref(act.href)
-                      ) {
+                  {visibleActions.length > 0 && (
+                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                      {visibleActions.map((act) => {
+                        const variant =
+                          act.variant === "primary"
+                            ? "default"
+                            : act.variant === "danger"
+                              ? "destructive"
+                              : act.variant === "ghost"
+                                ? "ghost"
+                                : "outline";
+                        if (
+                          act.kind === "link" &&
+                          !act.disabled &&
+                          isSafeHref(act.href)
+                        ) {
+                          return (
+                            <a
+                              key={act.id}
+                              href={act.href}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={buttonVariants({ variant, size: "sm" })}
+                            >
+                              {act.label || act.id}
+                            </a>
+                          );
+                        }
                         return (
-                          <a
+                          <Button
                             key={act.id}
-                            href={act.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className={`inline-flex items-center ${baseClass}`}
+                            type="button"
+                            variant={variant}
+                            size="sm"
+                            disabled={act.disabled}
+                            onClick={
+                              act.kind === "reset"
+                                ? () => {
+                                    setInputText("{}");
+                                    void runEvaluate({});
+                                  }
+                                : undefined
+                            }
                           >
                             {act.label || act.id}
-                          </a>
+                          </Button>
                         );
-                      }
-                      return (
-                        <button
-                          key={act.id}
-                          type="button"
-                          disabled={act.disabled}
-                          onClick={
-                            act.kind === "reset"
-                              ? () => {
-                                  setInputText("{}");
-                                  void runEvaluate({});
-                                }
-                              : undefined
-                          }
-                          className={baseClass}
-                        >
-                          {act.label || act.id}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                      })}
+                    </div>
+                  )}
+                </div>
 
-              <JsonCodeBox
-                title="Effective Values"
-                value={result.values ?? {}}
-                downloadName="ui-values.json"
-                maxHeightClass="max-h-48"
-              />
+                <JsonCodeBox
+                  title="Effective Values"
+                  value={result.values ?? {}}
+                  downloadName="ui-values.json"
+                  maxHeightClass="max-h-48"
+                />
 
-              <ProvenanceList
-                title="UI Spec Field Provenance"
-                provenance={result.fieldProvenance}
-              />
+                <ProvenanceList
+                  title="UI Spec Field Provenance"
+                  provenance={result.fieldProvenance}
+                />
 
-              <ProvenanceList
-                title="Parameter Provenance Used in UI"
-                provenance={result.parameterProvenance}
-              />
-            </>
-          )}
-        </div>
+                <ProvenanceList
+                  title="Parameter Provenance Used in UI"
+                  provenance={result.parameterProvenance}
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

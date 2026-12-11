@@ -1,17 +1,34 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Play, XCircle } from "lucide-react";
-import { ErrorBanner } from "../components/ErrorBanner";
-import { JsonCodeBox } from "../components/JsonCodeBox";
-import { OverlayPicker } from "../components/OverlayPicker";
-import { ProvenanceList } from "../components/ProvenanceList";
-import { ScopeEditor } from "../components/ScopeEditor";
-import { apiRequest } from "../lib/api";
+import { CheckCircle2, Play, Scale, XCircle } from "lucide-react";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { JsonCodeBox } from "@/components/JsonCodeBox";
+import { OverlayPicker } from "@/components/OverlayPicker";
+import { ProvenanceList } from "@/components/ProvenanceList";
+import { ScopeEditor } from "@/components/ScopeEditor";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { apiRequest } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type {
   DecisionEvaluateResponse,
   DefinitionItem,
   Scope,
   WorkspaceResponse,
-} from "../types/api";
+} from "@/types/api";
 
 interface DecisionViewProps {
   workspace: WorkspaceResponse;
@@ -118,217 +135,215 @@ export function DecisionView({ workspace }: DecisionViewProps) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Decision Playground
-        </h1>
-        <p className="text-sm text-slate-500">
-          Evaluate resolved decision tables against runtime JSON inputs and
-          inspect rule traces linked directly back to Orphyl parameter
-          provenance.
-        </p>
-      </div>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        headingAs="h1"
+        title="Decision Playground"
+        description="Evaluate resolved decision tables against runtime JSON inputs and inspect rule traces linked directly back to Orphyl parameter provenance."
+      />
 
       <ErrorBanner kind="error" message={error} />
 
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Decision Table Definition
-          </span>
-          <select
-            id="decision-root"
-            name="decisionRoot"
-            value={root}
-            onChange={(e) => setRoot(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
+      <Card>
+        <CardContent className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="decision-root">Decision Table Definition</Label>
+            <NativeSelect
+              id="decision-root"
+              name="decisionRoot"
+              value={root}
+              onChange={(e) => setRoot(e.target.value)}
+              className="font-mono"
+            >
+              {candidates.map((d) => (
+                <option key={d.ref} value={d.ref}>
+                  {d.ref}
+                  {isDecisionDefinition(d) ? "" : " (non-table)"}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+
+          <ScopeEditor scope={scope} onChange={setScope} defaultKey="tenant" />
+
+          <Button
+            type="button"
+            disabled={!root || loading}
+            onClick={() => void runEvaluate()}
+            className="lg:mt-5"
           >
-            {candidates.map((d) => (
-              <option key={d.ref} value={d.ref}>
-                {d.ref}
-                {isDecisionDefinition(d) ? "" : " (non-table)"}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <ScopeEditor scope={scope} onChange={setScope} defaultKey="tenant" />
-
-        <button
-          type="button"
-          disabled={!root || loading}
-          onClick={() => void runEvaluate()}
-          className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-        >
-          <Play className="h-4 w-4" />
-          {loading ? "Evaluating..." : "Evaluate"}
-        </button>
-      </div>
+            <Play className="h-4 w-4" />
+            {loading ? "Evaluating..." : "Evaluate"}
+          </Button>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Runtime JSON Input
-          </h2>
-          <textarea
-            id="decision-input"
-            name="decisionInput"
-            rows={10}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs"
-          />
-          <OverlayPicker
-            overlays={workspace.overlays}
-            selectedOverlays={selectedOverlays}
-            onToggle={toggleOverlay}
-          />
-        </div>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Runtime JSON Input</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <Textarea
+              id="decision-input"
+              name="decisionInput"
+              rows={10}
+              mono
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              className="bg-surface-subtle text-xs"
+            />
+            <OverlayPicker
+              overlays={workspace.overlays}
+              selectedOverlays={selectedOverlays}
+              onToggle={toggleOverlay}
+            />
+          </CardContent>
+        </Card>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          {!result ? (
-            <div className="py-12 text-center text-xs text-slate-500">
-              Click <strong>Evaluate</strong> to inspect decision outcome,
-              parameter provenance, and rule trace.
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Decision Outcome
-                </h2>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono font-semibold text-slate-700">
-                    hitPolicy: {result.hitPolicy}
-                  </span>
-                  {result.usedDefault ? (
-                    <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
-                      defaultOutput
-                    </span>
-                  ) : result.matched ? (
-                    <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
-                      matched: {result.matchedRuleIds.join(", ")}
-                    </span>
-                  ) : (
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-600">
-                      no match
-                    </span>
-                  )}
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-4">
+            {!result ? (
+              <EmptyState
+                icon={<Scale className="h-5 w-5" />}
+                title="No decision evaluated yet"
+                description="Click Evaluate to inspect decision outcome, parameter provenance, and rule trace."
+              />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Decision Outcome
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant="mono">hitPolicy: {result.hitPolicy}</Badge>
+                    {result.usedDefault ? (
+                      <Badge variant="warning">defaultOutput</Badge>
+                    ) : result.matched ? (
+                      <Badge variant="success">
+                        matched: {result.matchedRuleIds.join(", ")}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">no match</Badge>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              <JsonCodeBox
-                title={result.hitPolicy === "collect" ? "Outputs" : "Output"}
-                value={
-                  result.hitPolicy === "collect"
-                    ? result.outputs ?? []
-                    : result.output ?? null
-                }
-                maxHeightClass="max-h-56"
-              />
+                <JsonCodeBox
+                  title={result.hitPolicy === "collect" ? "Outputs" : "Output"}
+                  value={
+                    result.hitPolicy === "collect"
+                      ? result.outputs ?? []
+                      : result.output ?? null
+                  }
+                  maxHeightClass="max-h-56"
+                />
 
-              <ProvenanceList
-                title="Parameter Provenance Used in Decision"
-                provenance={result.parameterProvenance}
-              />
-            </>
-          )}
-        </div>
+                <ProvenanceList
+                  title="Parameter Provenance Used in Decision"
+                  provenance={result.parameterProvenance}
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {result && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-900">
-            Rule Evaluation Trace
-          </h2>
-          <div className="flex flex-col gap-3">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Rule Evaluation Trace</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
             {result.trace.map((rt) => (
               <div
                 key={rt.ruleId}
-                className={`rounded-lg border p-3 ${
+                className={cn(
+                  "rounded-lg border p-3",
                   rt.matched
-                    ? "border-emerald-200 bg-emerald-50/40"
-                    : "border-slate-200 bg-slate-50/50"
-                }`}
+                    ? "border-emerald-500/30 bg-emerald-500/5"
+                    : "border-border bg-surface-subtle"
+                )}
               >
                 <div className="mb-2 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     {rt.matched ? (
-                      <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                      <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                     ) : (
-                      <XCircle className="h-4 w-4 text-slate-400" />
+                      <XCircle className="h-4 w-4 text-muted-foreground" />
                     )}
-                    <code className="text-xs font-bold text-slate-900">
+                    <code className="text-xs font-bold text-foreground">
                       {rt.ruleId}
                     </code>
                   </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-                      rt.matched
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-slate-200 text-slate-600"
-                    }`}
-                  >
+                  <Badge variant={rt.matched ? "success" : "outline"}>
                     {rt.matched ? "MATCHED" : "SKIPPED / FALSE"}
-                  </span>
+                  </Badge>
                 </div>
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                      <th className="py-1 pr-2">Field</th>
-                      <th className="py-1 pr-2">Op</th>
-                      <th className="py-1 pr-2">Actual</th>
-                      <th className="py-1 pr-2">Expected</th>
-                      <th className="py-1 pr-2">Source</th>
-                      <th className="py-1">Result</th>
-                    </tr>
-                  </thead>
-                  <tbody>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="h-8 py-1 pr-2 text-[11px]">
+                        Field
+                      </TableHead>
+                      <TableHead className="h-8 py-1 pr-2 text-[11px]">
+                        Op
+                      </TableHead>
+                      <TableHead className="h-8 py-1 pr-2 text-[11px]">
+                        Actual
+                      </TableHead>
+                      <TableHead className="h-8 py-1 pr-2 text-[11px]">
+                        Expected
+                      </TableHead>
+                      <TableHead className="h-8 py-1 pr-2 text-[11px]">
+                        Source
+                      </TableHead>
+                      <TableHead className="h-8 py-1 text-[11px]">
+                        Result
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
                     {rt.conditions.map((c, idx) => (
-                      <tr key={idx} className="border-b border-slate-100 font-mono">
-                        <td className="py-1.5 pr-2">{c.field}</td>
-                        <td className="py-1.5 pr-2">{c.op}</td>
-                        <td className="py-1.5 pr-2">
+                      <TableRow key={idx} className="font-mono text-xs">
+                        <TableCell className="py-1.5 pr-2">{c.field}</TableCell>
+                        <TableCell className="py-1.5 pr-2">{c.op}</TableCell>
+                        <TableCell className="py-1.5 pr-2">
                           {c.missing ? "(missing)" : JSON.stringify(c.actual)}
-                        </td>
-                        <td className="py-1.5 pr-2">
-                          {c.expected !== undefined ? JSON.stringify(c.expected) : "-"}
-                        </td>
-                        <td className="py-1.5 pr-2">
+                        </TableCell>
+                        <TableCell className="py-1.5 pr-2">
+                          {c.expected !== undefined
+                            ? JSON.stringify(c.expected)
+                            : "-"}
+                        </TableCell>
+                        <TableCell className="py-1.5 pr-2 font-sans">
                           {c.paramSource ? (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            <Badge
+                              variant={
                                 c.paramSource.source === "overlay"
-                                  ? "bg-blue-50 text-blue-700"
-                                  : "bg-slate-100 text-slate-600"
-                              }`}
+                                  ? "brand"
+                                  : "outline"
+                              }
                             >
                               {c.paramPath}: {c.paramSource.source}
-                            </span>
+                            </Badge>
                           ) : (
-                            "literal"
+                            <span className="text-muted-foreground">literal</span>
                           )}
-                        </td>
-                        <td className="py-1.5">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              c.passed
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-red-50 text-red-700"
-                            }`}
-                          >
+                        </TableCell>
+                        <TableCell className="py-1.5 font-sans">
+                          <Badge variant={c.passed ? "success" : "destructive"}>
                             {c.passed ? "PASS" : "FAIL"}
-                          </span>
-                        </td>
-                      </tr>
+                          </Badge>
+                        </TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             ))}
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

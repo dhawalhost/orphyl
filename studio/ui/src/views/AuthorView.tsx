@@ -1,8 +1,17 @@
 import { useEffect, useState } from "react";
 import { RotateCcw, Save, ShieldCheck } from "lucide-react";
-import { ErrorBanner } from "../components/ErrorBanner";
-import { JsonCodeBox } from "../components/JsonCodeBox";
-import { SchemaFormField } from "../components/SchemaFormField";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { JsonCodeBox } from "@/components/JsonCodeBox";
+import { SchemaFormField } from "@/components/SchemaFormField";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import {
   apiRequest,
   collectValuesWildcard,
@@ -10,12 +19,12 @@ import {
   deleteAtTokens,
   parsePointer,
   setAtTokens,
-} from "../lib/api";
+} from "@/lib/api";
 import type {
   DefinitionAuthorResponse,
   Kind,
   WorkspaceResponse,
-} from "../types/api";
+} from "@/types/api";
 
 interface AuthorViewProps {
   workspace: WorkspaceResponse;
@@ -117,98 +126,88 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Schema-Driven Definition Author
-        </h1>
-        <p className="text-sm text-slate-500">
-          Generate canonical Definition JSON from Kind schemas, typed reference
-          pickers, and live P2 constraint indicators.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow="Workspace · Authoring"
+        headingAs="h1"
+        title="Schema-Driven Definition Author"
+        description="Generate canonical Definition JSON from Kind schemas, typed reference pickers, and live constraint indicators."
+      />
 
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-4 sm:items-end">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Kind @ Version
-          </span>
-          <select
-            id="author-kind"
-            name="authorKind"
-            value={kindKey}
-            onChange={(e) => setKindKey(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
-          >
-            {workspace.kinds.map((k) => {
-              const key = `${k.metadata.id}@${k.metadata.version}`;
-              return (
-                <option key={key} value={key}>
-                  {key}
-                </option>
-              );
-            })}
-          </select>
-        </label>
+      <Card>
+        <CardContent className="grid grid-cols-1 gap-3.5 p-5 sm:grid-cols-4 sm:items-end">
+          <div className="space-y-1.5">
+            <Label htmlFor="author-kind">Kind @ Version</Label>
+            <NativeSelect
+              id="author-kind"
+              name="authorKind"
+              value={kindKey}
+              onChange={(e) => setKindKey(e.target.value)}
+              className="font-mono"
+            >
+              {workspace.kinds.map((k) => {
+                const key = `${k.metadata.id}@${k.metadata.version}`;
+                return (
+                  <option key={key} value={key}>
+                    {key}
+                  </option>
+                );
+              })}
+            </NativeSelect>
+          </div>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Definition ID
-          </span>
-          <input
-            id="author-id"
-            name="authorId"
-            type="text"
-            value={defID}
-            onChange={(e) => setDefID(e.target.value)}
-            placeholder="no whitespace, / or @"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
-          />
-        </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="author-id">Definition ID</Label>
+            <Input
+              id="author-id"
+              name="authorId"
+              type="text"
+              value={defID}
+              onChange={(e) => setDefID(e.target.value)}
+              placeholder="no whitespace, / or @"
+              className="font-mono"
+            />
+          </div>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Snapshot Version
-          </span>
-          <input
-            id="author-version"
-            name="authorVersion"
-            type="text"
-            value={version}
-            onChange={(e) => setVersion(e.target.value)}
-            placeholder="e.g. 1.0.0"
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm font-mono"
-          />
-        </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="author-version">Snapshot Version</Label>
+            <Input
+              id="author-version"
+              name="authorVersion"
+              type="text"
+              value={version}
+              onChange={(e) => setVersion(e.target.value)}
+              placeholder="e.g. 1.0.0"
+              className="font-mono"
+            />
+          </div>
 
-        <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 cursor-pointer">
-          <input
-            id="author-raw-mode"
-            name="authorRawMode"
-            type="checkbox"
-            checked={rawMode}
-            onChange={(e) => {
-              const next = e.target.checked;
-              setRawMode(next);
-              if (next) {
-                setRawText(JSON.stringify(spec, null, 2));
-              } else {
-                try {
-                  setSpec(JSON.parse(rawText) as Record<string, unknown>);
-                  setBanner(null);
-                } catch (err) {
-                  setBanner({
-                    kind: "error",
-                    message: `Invalid raw JSON: ${err instanceof Error ? err.message : String(err)}`,
-                  });
+          <div className="flex h-9 items-center justify-between rounded-lg border border-input bg-surface-subtle px-3 text-xs font-medium text-foreground">
+            <span>Raw JSON spec mode</span>
+            <Switch
+              id="author-raw-mode"
+              checked={rawMode}
+              onCheckedChange={(next) => {
+                setRawMode(next);
+                if (next) {
+                  setRawText(JSON.stringify(spec, null, 2));
+                } else {
+                  try {
+                    setSpec(JSON.parse(rawText) as Record<string, unknown>);
+                    setBanner(null);
+                  } catch (err) {
+                    setBanner({
+                      kind: "error",
+                      message: `Invalid raw JSON: ${err instanceof Error ? err.message : String(err)}`,
+                    });
+                  }
                 }
-              }
-            }}
-            className="h-4 w-4 accent-blue-700"
-          />
-          Raw JSON spec mode
-        </label>
-      </div>
+              }}
+              aria-label="Raw JSON spec mode"
+            />
+          </div>
+        </CardContent>
+      </Card>
 
       {selectedKind?.spec.constraints && selectedKind.spec.constraints.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -220,114 +219,89 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
               const sum = nums.reduce((a, b) => a + b, 0);
               const ok = Math.abs(sum - Number(c.target)) < 1e-9;
               return (
-                <span
-                  key={idx}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold font-mono ${
-                    ok
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-amber-50 text-amber-800"
-                  }`}
-                >
+                <Badge key={idx} variant={ok ? "success" : "warning"} className="font-mono">
                   sum-equals {c.path}: {sum} / {String(c.target)}
-                </span>
+                </Badge>
               );
             }
             if (c.type === "unique-by") {
               const vals = collectValuesWildcard(spec, parsePointer(c.path));
               const ok = new Set(vals.map((v) => JSON.stringify(v))).size === vals.length;
               return (
-                <span
-                  key={idx}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold font-mono ${
-                    ok
-                      ? "bg-emerald-50 text-emerald-700"
-                      : "bg-amber-50 text-amber-800"
-                  }`}
-                >
+                <Badge key={idx} variant={ok ? "success" : "warning"} className="font-mono">
                   unique-by {c.path}
-                </span>
+                </Badge>
               );
             }
             return (
-              <span
-                key={idx}
-                className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold font-mono text-slate-700"
-              >
+              <Badge key={idx} variant="mono">
                 {c.type} {c.path} → {c.ref_path}
                 {c.target_path}
-              </span>
+              </Badge>
             );
           })}
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-900">Spec Fields</h2>
-            <button
-              type="button"
-              onClick={() => resetSpecToKind(selectedKind)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-            >
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="items-center">
+            <CardTitle>Spec Fields</CardTitle>
+            <Button type="button" variant="outline" size="xs" onClick={() => resetSpecToKind(selectedKind)}>
               <RotateCcw className="h-3.5 w-3.5" /> Reset Defaults
-            </button>
-          </div>
-          {!selectedKind ? (
-            <p className="text-xs text-slate-500">No Kinds registered.</p>
-          ) : rawMode ? (
-            <textarea
-              id="author-spec-json"
-              name="authorSpecJson"
-              rows={18}
-              value={rawText}
-              onChange={(e) => {
-                setRawText(e.target.value);
-                try {
-                  setSpec(JSON.parse(e.target.value) as Record<string, unknown>);
-                } catch {
-                  // Allow intermediate invalid JSON while typing
-                }
-              }}
-              className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs"
-            />
-          ) : (
-            <SchemaFormField
-              kind={selectedKind}
-              schema={selectedKind.spec.schema}
-              tokens={[]}
-              value={spec}
-              required={true}
-              definitions={workspace.definitions}
-              onChange={handleFieldChange}
-            />
-          )}
-        </div>
+            </Button>
+          </CardHeader>
+          <CardContent>
+            {!selectedKind ? (
+              <p className="text-xs text-muted-foreground">No Kinds registered.</p>
+            ) : rawMode ? (
+              <Textarea
+                id="author-spec-json"
+                name="authorSpecJson"
+                mono
+                rows={18}
+                value={rawText}
+                onChange={(e) => {
+                  setRawText(e.target.value);
+                  try {
+                    setSpec(JSON.parse(e.target.value) as Record<string, unknown>);
+                  } catch {
+                    // Allow intermediate invalid JSON while typing
+                  }
+                }}
+              />
+            ) : (
+              <SchemaFormField
+                kind={selectedKind}
+                schema={selectedKind.spec.schema}
+                tokens={[]}
+                value={spec}
+                required={true}
+                definitions={workspace.definitions}
+                onChange={handleFieldChange}
+              />
+            )}
+          </CardContent>
+        </Card>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          <JsonCodeBox
-            title="Canonical Definition Envelope"
-            value={envelope}
-            downloadName={`${defID || "definition"}_v${version || "1.0.0"}.json`}
-          />
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void submit(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              <ShieldCheck className="h-4 w-4" /> Dry-Run Validate
-            </button>
-            <button
-              type="button"
-              onClick={() => void submit(false)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-blue-800"
-            >
-              <Save className="h-4 w-4" /> Save Immutable Snapshot
-            </button>
-          </div>
-          {banner && <ErrorBanner kind={banner.kind} message={banner.message} />}
-        </div>
+        <Card className="h-fit">
+          <CardContent className="flex flex-col gap-4 p-5">
+            <JsonCodeBox
+              title="Canonical Definition Envelope"
+              value={envelope}
+              downloadName={`${defID || "definition"}_v${version || "1.0.0"}.json`}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => void submit(true)}>
+                <ShieldCheck className="h-4 w-4" /> Dry-Run Validate
+              </Button>
+              <Button type="button" onClick={() => void submit(false)}>
+                <Save className="h-4 w-4" /> Save Immutable Snapshot
+              </Button>
+            </div>
+            {banner && <ErrorBanner kind={banner.kind} message={banner.message} />}
+          </CardContent>
+        </Card>
       </div>
     </div>
   );

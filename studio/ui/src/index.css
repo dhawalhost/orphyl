@@ -1,13 +1,204 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
+
+/* Montserrat (SIL Open Font License), self-hosted from /fonts/ */
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/montserrat-400.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/montserrat-500.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/montserrat-600.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/montserrat-700.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('/fonts/montserrat-800.woff2') format('woff2');
+}
+
+/* Official Orphyl Brand Palette + Semantic shadcn/ui Tokens (Light Bone Default) */
+:root,
+:root[data-theme="light"] {
+  --background: #F6F2E9;
+  --foreground: #0F0F0F;
+  --card: #FFFFFF;
+  --card-foreground: #0F0F0F;
+  --popover: #FFFFFF;
+  --popover-foreground: #0F0F0F;
+  --surface-subtle: #EFEBE3;
+  --surface-hover: #F3E5D1;
+  --primary: #C4491A;
+  --primary-hover: #B04117;
+  --primary-foreground: #FFFFFF;
+  --accent-text: #A83C12;
+  --secondary: #EFEBE3;
+  --secondary-foreground: #24231F;
+  --muted: #EFEBE3;
+  --muted-foreground: #5C5954;
+  --border: #DCD7CD;
+  --input: #CEC8BC;
+  --ring: #C4491A;
+  --destructive: #B42318;
+  --destructive-foreground: #FFFFFF;
+  --code-bg: #171615;
+  --code-fg: #EFEBE3;
+  --dag-overlaid-fill: #FBEDE6;
+  --dag-edge: #8F8C87;
+  --dag-arrow: #5C5954;
+  --radius: 0.5rem;
+}
+
+:root[data-theme="dark"] {
+  --background: #0F0F0F;
+  --foreground: #F6F2E9;
+  --card: #171615;
+  --card-foreground: #F6F2E9;
+  --popover: #1B1A18;
+  --popover-foreground: #F6F2E9;
+  --surface-subtle: #131211;
+  --surface-hover: #24231F;
+  --primary: #C4491A;
+  --primary-hover: #B04117;
+  --primary-foreground: #FFFFFF;
+  --accent-text: #D9622F;
+  --secondary: #24231F;
+  --secondary-foreground: #EFEBE3;
+  --muted: #1E1D1A;
+  --muted-foreground: #8F8C87;
+  --border: #282622;
+  --input: #34322D;
+  --ring: #D9622F;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --code-bg: #0A0A09;
+  --code-fg: #E4D1BF;
+  --dag-overlaid-fill: rgba(196, 73, 26, 0.16);
+  --dag-edge: #6F6C67;
+  --dag-arrow: #8F8C87;
+  --radius: 0.5rem;
+}
+
+@theme {
+  --color-graphite-50: #FBF9F5;
+  --color-graphite-100: #EFEBE3;
+  --color-graphite-200: #DCD7CD;
+  --color-graphite-300: #C2BEB7;
+  --color-graphite-400: #8F8C87;
+  --color-graphite-500: #6F6C67;
+  --color-graphite-600: #5C5954;
+  --color-graphite-700: #3D3B38;
+  --color-graphite-800: #24231F;
+  --color-graphite-900: #171615;
+  --color-graphite-950: #0F0F0F;
+  --color-vermilion-50: #FBEDE6;
+  --color-vermilion-100: #F6DACD;
+  --color-vermilion-200: #EDB59B;
+  --color-vermilion-300: #E38A63;
+  --color-vermilion-400: #D9622F;
+  --color-vermilion-500: #C4491A;
+  --color-vermilion-600: #B04117;
+  --color-vermilion-700: #A83C12;
+  --color-vermilion-800: #7F2D0E;
+  --color-vermilion-900: #561F0A;
+  --color-graphite: #0F0F0F;
+  --color-vermilion: #C4491A;
+  --color-bone: #F6F2E9;
+  --color-sand: #E4D1BF;
+  --color-sand-light: #F3E5D1;
+  --font-sans: 'Montserrat', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-hover: var(--surface-hover);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent-text: var(--accent-text);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-code-bg: var(--code-bg);
+  --color-code-fg: var(--code-fg);
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 8px);
+}
+
 @layer base {
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  * {
+    border-color: var(--border);
   }
 
-  code,
-  pre,
-  .font-mono {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  html {
+    color-scheme: light;
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  code, pre, kbd {
+    font-family: var(--font-mono);
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--border);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--muted-foreground);
   }
 }

@@ -3,21 +3,32 @@ import {
   ArrowRight,
   CheckCircle2,
   FlaskConical,
+  GitBranch,
   Play,
   SkipForward,
 } from "lucide-react";
-import { ErrorBanner } from "../components/ErrorBanner";
-import { JsonCodeBox } from "../components/JsonCodeBox";
-import { OverlayPicker } from "../components/OverlayPicker";
-import { ProvenanceList } from "../components/ProvenanceList";
-import { ScopeEditor } from "../components/ScopeEditor";
-import { apiRequest } from "../lib/api";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { JsonCodeBox } from "@/components/JsonCodeBox";
+import { OverlayPicker } from "@/components/OverlayPicker";
+import { ProvenanceList } from "@/components/ProvenanceList";
+import { ScopeEditor } from "@/components/ScopeEditor";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
+import { apiRequest } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import type {
   DefinitionItem,
   Scope,
   WorkflowRunResponse,
   WorkspaceResponse,
-} from "../types/api";
+} from "@/types/api";
 
 interface WorkflowViewProps {
   workspace: WorkspaceResponse;
@@ -174,242 +185,234 @@ export function WorkflowView({ workspace }: WorkflowViewProps) {
   const skippedCount = orderedSteps.filter((s) => s.status === "skipped").length;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Workflow DAG Playground
-        </h1>
-        <p className="text-sm text-slate-500">
-          Run multi-step workflow DAGs combining decisions, transforms,
-          templates, actions, and computed sets in deterministic topological
-          order with per-step outputs and provenance.
-        </p>
-      </div>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        headingAs="h1"
+        title="Workflow DAG Playground"
+        description="Run multi-step workflow DAGs combining decisions, transforms, templates, actions, and computed sets in deterministic topological order with per-step outputs and provenance."
+      />
 
       <ErrorBanner kind="error" message={error} />
 
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Workflow Definition
-          </span>
-          <select
-            id="workflow-root"
-            name="workflowRoot"
-            value={root}
-            onChange={(e) => setRoot(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-sm"
-          >
-            {candidates.map((d) => (
-              <option key={d.ref} value={d.ref}>
-                {d.ref}
-                {isWorkflowDefinition(d) ? "" : " (non-workflow)"}
-              </option>
-            ))}
-          </select>
-        </label>
+      <Card>
+        <CardContent className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="workflow-root">Workflow Definition</Label>
+            <NativeSelect
+              id="workflow-root"
+              name="workflowRoot"
+              value={root}
+              onChange={(e) => setRoot(e.target.value)}
+              className="font-mono"
+            >
+              {candidates.map((d) => (
+                <option key={d.ref} value={d.ref}>
+                  {d.ref}
+                  {isWorkflowDefinition(d) ? "" : " (non-workflow)"}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
 
-        <ScopeEditor scope={scope} onChange={setScope} defaultKey="region" />
+          <ScopeEditor scope={scope} onChange={setScope} defaultKey="region" />
 
-        <div className="flex flex-col items-start gap-2 lg:mt-5 lg:items-end">
-          <button
-            type="button"
-            disabled={!root || loading}
-            onClick={() => void runWorkflow()}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50 lg:w-auto"
-          >
-            <Play className="h-4 w-4" />
-            {loading ? "Running..." : "Run Workflow"}
-          </button>
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
-            <input
-              id="workflow-dry-run"
-              name="workflowDryRun"
-              type="checkbox"
-              checked={dryRun}
-              onChange={(e) => setDryRun(e.target.checked)}
-              className="h-3.5 w-3.5 accent-blue-700"
-            />
-            <span>Dry run (skip host action callbacks)</span>
-          </label>
-        </div>
-      </div>
+          <div className="flex flex-col items-start gap-2.5 lg:mt-5 lg:items-end">
+            <Button
+              type="button"
+              disabled={!root || loading}
+              onClick={() => void runWorkflow()}
+              className="w-full lg:w-auto"
+            >
+              <Play className="h-4 w-4" />
+              {loading ? "Running..." : "Run Workflow"}
+            </Button>
+            <label
+              htmlFor="workflow-dry-run"
+              className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground"
+            >
+              <Switch
+                id="workflow-dry-run"
+                checked={dryRun}
+                onCheckedChange={setDryRun}
+              />
+              <span>Dry run (skip host action callbacks)</span>
+            </label>
+          </div>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">
-              Runtime JSON Input
-            </h2>
-            <div className="flex flex-wrap gap-1">
-              {PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() =>
-                    setInputText(JSON.stringify(preset.payload, null, 2))
-                  }
-                  className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <textarea
-            id="workflow-input"
-            name="workflowInput"
-            rows={11}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs"
-          />
-          <OverlayPicker
-            overlays={workspace.overlays}
-            selectedOverlays={selectedOverlays}
-            onToggle={toggleOverlay}
-          />
-        </div>
-
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          {!result ? (
-            <div className="py-12 text-center text-xs text-slate-500">
-              Click <strong>Run Workflow</strong> to execute the DAG and inspect
-              topological step outcomes, aggregated output, and provenance.
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Workflow Outcome
-                </h2>
-                <div className="flex flex-wrap gap-1.5 text-xs">
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 font-semibold ${
-                      result.dryRun
-                        ? "bg-amber-50 text-amber-800"
-                        : "bg-emerald-50 text-emerald-700"
-                    }`}
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-sm">Runtime JSON Input</CardTitle>
+              <div className="flex flex-wrap gap-1">
+                {PRESETS.map((preset) => (
+                  <Button
+                    key={preset.label}
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() =>
+                      setInputText(JSON.stringify(preset.payload, null, 2))
+                    }
                   >
-                    {result.dryRun ? "dryRun" : "live"}
-                  </span>
-                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 font-semibold text-emerald-700">
-                    {completedCount} completed
-                  </span>
-                  {dryRunCount > 0 && (
-                    <span className="rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
-                      {dryRunCount} dry_run
-                    </span>
-                  )}
-                  {skippedCount > 0 && (
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-600">
-                      {skippedCount} skipped
-                    </span>
-                  )}
-                </div>
+                    {preset.label}
+                  </Button>
+                ))}
               </div>
+            </div>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <Textarea
+              id="workflow-input"
+              name="workflowInput"
+              rows={11}
+              mono
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              className="bg-surface-subtle text-xs"
+            />
+            <OverlayPicker
+              overlays={workspace.overlays}
+              selectedOverlays={selectedOverlays}
+              onToggle={toggleOverlay}
+            />
+          </CardContent>
+        </Card>
 
-              <div>
-                <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  Topological Execution Order
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {result.executionOrder.map((stepId, idx) => (
-                    <div key={stepId} className="flex items-center gap-1.5">
-                      {idx > 0 && (
-                        <ArrowRight className="h-3 w-3 text-slate-400" />
-                      )}
-                      <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-xs font-semibold text-slate-800">
-                        {stepId}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <JsonCodeBox
-                title="Workflow Output"
-                value={result.output ?? null}
-                downloadName="workflow-output.json"
-                maxHeightClass="max-h-64"
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-4">
+            {!result ? (
+              <EmptyState
+                icon={<GitBranch className="h-5 w-5" />}
+                title="No workflow run yet"
+                description="Click Run Workflow to execute the DAG and inspect topological step outcomes, aggregated output, and provenance."
               />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Workflow Outcome
+                  </h2>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Badge variant={result.dryRun ? "warning" : "success"}>
+                      {result.dryRun ? "dryRun" : "live"}
+                    </Badge>
+                    <Badge variant="success">
+                      {completedCount} completed
+                    </Badge>
+                    {dryRunCount > 0 && (
+                      <Badge variant="warning">{dryRunCount} dry_run</Badge>
+                    )}
+                    {skippedCount > 0 && (
+                      <Badge variant="outline">{skippedCount} skipped</Badge>
+                    )}
+                  </div>
+                </div>
 
-              <ProvenanceList
-                title="Workflow Parameter Provenance"
-                provenance={result.parameterProvenance}
-              />
-            </>
-          )}
-        </div>
+                <div>
+                  <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Topological Execution Order
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {result.executionOrder.map((stepId, idx) => (
+                      <div key={stepId} className="flex items-center gap-1.5">
+                        {idx > 0 && (
+                          <ArrowRight className="h-3 w-3 text-muted-foreground" />
+                        )}
+                        <Badge variant="mono" className="px-2 py-0.5 text-xs">
+                          {stepId}
+                        </Badge>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <JsonCodeBox
+                  title="Workflow Output"
+                  value={result.output ?? null}
+                  downloadName="workflow-output.json"
+                  maxHeightClass="max-h-64"
+                />
+
+                <ProvenanceList
+                  title="Workflow Parameter Provenance"
+                  provenance={result.parameterProvenance}
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {result && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-900">
-            DAG Step Execution Trace ({orderedSteps.length})
-          </h2>
-          <div className="flex flex-col gap-3">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">
+              DAG Step Execution Trace ({orderedSteps.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
             {orderedSteps.map((step, idx) => {
               const isCompleted = step.status === "completed";
               const isDry = step.status === "dry_run";
               const isSkipped = step.status === "skipped";
               const containerStyle = isCompleted
-                ? "border-emerald-200 bg-emerald-50/30"
+                ? "border-emerald-500/30 bg-emerald-500/5"
                 : isDry
-                  ? "border-amber-200 bg-amber-50/40"
-                  : "border-slate-200 bg-slate-50/60";
+                  ? "border-amber-500/30 bg-amber-500/5"
+                  : "border-border bg-surface-subtle";
 
               return (
-                <div key={step.id} className={`rounded-lg border p-3 ${containerStyle}`}>
+                <div
+                  key={step.id}
+                  className={cn("rounded-lg border p-3", containerStyle)}
+                >
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       {isCompleted && (
-                        <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                        <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                       )}
                       {isDry && (
-                        <FlaskConical className="h-4 w-4 text-amber-600" />
+                        <FlaskConical className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                       )}
                       {isSkipped && (
-                        <SkipForward className="h-4 w-4 text-slate-400" />
+                        <SkipForward className="h-4 w-4 text-muted-foreground" />
                       )}
-                      <span className="font-mono text-[11px] font-semibold text-slate-400">
+                      <span className="font-mono text-[11px] font-semibold text-muted-foreground">
                         #{idx + 1}
                       </span>
-                      <code className="text-xs font-bold text-slate-900">
+                      <code className="text-xs font-bold text-foreground">
                         {step.id}
                       </code>
-                      <span className="rounded bg-slate-200/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-700">
-                        {step.type}
-                      </span>
+                      <Badge variant="mono">{step.type}</Badge>
                       {step.targetRef && (
-                        <code className="text-[11px] text-slate-600">
+                        <code className="text-[11px] text-muted-foreground">
                           {step.targetRef.kind}/{step.targetRef.id}@
                           {step.targetRef.version}
                         </code>
                       )}
                       {step.action && (
-                        <code className="rounded bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                          action: {step.action}
-                        </code>
+                        <Badge variant="brand">action: {step.action}</Badge>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
                       {step.skipReason && (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-semibold text-slate-600">
-                          {step.skipReason}
-                        </span>
+                        <Badge variant="mono">{step.skipReason}</Badge>
                       )}
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                      <Badge
+                        variant={
                           isCompleted
-                            ? "bg-emerald-100 text-emerald-800"
+                            ? "success"
                             : isDry
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-slate-200 text-slate-700"
-                        }`}
+                              ? "warning"
+                              : "outline"
+                        }
+                        className="uppercase"
                       >
                         {step.status}
-                      </span>
+                      </Badge>
                     </div>
                   </div>
 
@@ -438,8 +441,8 @@ export function WorkflowView({ workspace }: WorkflowViewProps) {
                 </div>
               );
             })}
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

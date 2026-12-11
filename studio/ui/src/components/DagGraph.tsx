@@ -16,7 +16,7 @@ export function DagGraph({
   const nodes = Object.keys(graph?.edges ?? {}).sort();
   if (!graph || nodes.length === 0) {
     return (
-      <div className="py-6 text-center text-xs text-slate-500">
+      <div className="py-6 text-center text-xs text-muted-foreground">
         Select a root Definition to render its dependency DAG.
       </div>
     );
@@ -71,7 +71,7 @@ export function DagGraph({
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} className="select-none">
         <defs>
           <marker id="dag-arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
-            <path d="M0,0 L0,6 L7,3 z" fill="#64748b" />
+            <path d="M0,0 L0,6 L7,3 z" fill="var(--dag-arrow)" />
           </marker>
         </defs>
         {nodes.flatMap((u) =>
@@ -89,7 +89,7 @@ export function DagGraph({
                 key={`${u}->${v}`}
                 d={`M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`}
                 fill="none"
-                stroke="#94a3b8"
+                stroke="var(--dag-edge)"
                 strokeWidth="1.5"
                 markerEnd="url(#dag-arrow)"
               />
@@ -113,14 +113,14 @@ export function DagGraph({
                 width={nodeW}
                 height={nodeH}
                 rx={9}
-                fill={isOverlaid ? "#eff6ff" : "#ffffff"}
-                stroke={isSelected || isOverlaid ? "#1d4ed8" : "#cbd5e1"}
+                fill={isOverlaid ? "var(--dag-overlaid-fill)" : "var(--card)"}
+                stroke={isSelected || isOverlaid ? "var(--primary)" : "var(--border)"}
                 strokeWidth={isSelected ? 2.5 : 1.5}
               />
-              <text x={12} y={22} className="font-mono text-[11.5px] font-semibold fill-slate-900">
+              <text x={12} y={22} fill="var(--foreground)" className="font-mono text-[11.5px] font-semibold">
                 {shortLabel}
               </text>
-              <text x={12} y={40} className="font-mono text-[10.5px] fill-slate-500">
+              <text x={12} y={40} fill="var(--muted-foreground)" className="font-mono text-[10.5px]">
                 {`kindVersion: ${kv}${isOverlaid ? " • overlaid" : ""}`}
               </text>
             </g>

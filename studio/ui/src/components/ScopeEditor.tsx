@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import type { Scope } from "../types/api";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import type { Scope } from "@/types/api";
 
 interface ScopeEditorProps {
   label?: string;
@@ -69,35 +71,33 @@ export function ScopeEditor({
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-600">{label}</span>
-        <button
+        <span className="text-xs font-semibold text-muted-foreground">{label}</span>
+        <Button
           type="button"
+          variant="outline"
+          size="xs"
           onClick={() =>
             commitRows([
               ...rows,
               { id: nextID(), key: rows.length === 0 ? defaultKey : "", value: rows.length === 0 ? defaultValue : "" },
             ])
           }
-          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
         >
           <Plus className="h-3 w-3" /> Add Label
-        </button>
+        </Button>
       </div>
 
       {rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-500">
+        <div className="rounded-lg border border-dashed border-border bg-surface-subtle px-3 py-2 text-xs text-muted-foreground">
           No scope labels set (base resolution)
         </div>
       ) : (
         <div className="flex flex-col gap-1.5">
           {rows.map((row) => (
-            <div
-              key={row.id}
-              className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5"
-            >
-              <input
+            <div key={row.id} className="grid grid-cols-[1fr_1fr_auto] items-center gap-1.5">
+              <Input
                 id={`${idPrefix}-key-${row.id}`}
                 name="scopeKey"
                 type="text"
@@ -109,9 +109,9 @@ export function ScopeEditor({
                   );
                   commitRows(next);
                 }}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                className="h-8 font-mono"
               />
-              <input
+              <Input
                 id={`${idPrefix}-value-${row.id}`}
                 name="scopeValue"
                 type="text"
@@ -123,18 +123,18 @@ export function ScopeEditor({
                   );
                   commitRows(next);
                 }}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-mono"
+                className="h-8 font-mono"
               />
-              <button
+              <Button
                 type="button"
-                onClick={() =>
-                  commitRows(rows.filter((r) => r.id !== row.id))
-                }
-                className="rounded-md border border-slate-200 bg-white p-1.5 text-slate-500 hover:text-red-600"
+                variant="ghost"
+                size="icon"
+                onClick={() => commitRows(rows.filter((r) => r.id !== row.id))}
+                className="h-8 w-8 text-muted-foreground hover:text-rose-500"
                 title="Remove label"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-              </button>
+              </Button>
             </div>
           ))}
         </div>

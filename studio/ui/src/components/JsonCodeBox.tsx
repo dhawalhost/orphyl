@@ -1,6 +1,16 @@
 import { useState } from "react";
-import { Check, Copy, Download } from "lucide-react";
-import { downloadJsonFile } from "../lib/api";
+import { Check, Copy, Download, Maximize2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetCloseIconButton,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { downloadJsonFile } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 interface JsonCodeBoxProps {
   title: string;
@@ -16,6 +26,7 @@ export function JsonCodeBox({
   maxHeightClass = "max-h-96",
 }: JsonCodeBoxProps) {
   const [copied, setCopied] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const text = JSON.stringify(value, null, 2) ?? "";
 
   async function handleCopy() {
@@ -29,35 +40,75 @@ export function JsonCodeBox({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-slate-900">{title}</h3>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCopy}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? "Copied" : "Copy"}
-          </button>
-          {downloadName && (
-            <button
+    <>
+      <div className="overflow-hidden rounded-xl border border-border bg-code-bg text-code-fg">
+        <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2">
+          <h3 className="text-xs font-semibold text-bone">{title}</h3>
+          <div className="flex items-center gap-1">
+            <Button
               type="button"
-              onClick={() => downloadJsonFile(downloadName, text)}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              variant="ghost"
+              size="xs"
+              onClick={handleCopy}
+              className="text-graphite-300 hover:bg-white/10 hover:text-bone"
             >
-              <Download className="h-3.5 w-3.5" />
-              Download
-            </button>
-          )}
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? "Copied" : "Copy"}
+            </Button>
+            {downloadName && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                onClick={() => downloadJsonFile(downloadName, text)}
+                className="text-graphite-300 hover:bg-white/10 hover:text-bone"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Expand ${title}`}
+              onClick={() => setExpanded(true)}
+              className="h-7 w-7 text-graphite-300 hover:bg-white/10 hover:text-bone"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
         </div>
+        <pre className={cn(maxHeightClass, "overflow-auto p-3.5 font-mono text-xs leading-relaxed text-code-fg")}>
+          {text}
+        </pre>
       </div>
-      <pre
-        className={`${maxHeightClass} overflow-auto rounded-lg bg-slate-900 p-3.5 text-xs leading-relaxed text-slate-100 font-mono`}
-      >
-        {text}
-      </pre>
-    </div>
+
+      <Sheet open={expanded} onOpenChange={setExpanded}>
+        <SheetContent>
+          <SheetHeader>
+            <div>
+              <SheetTitle>{title}</SheetTitle>
+              <SheetDescription>Canonical JSON inspector</SheetDescription>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Button type="button" variant="outline" size="xs" onClick={handleCopy}>
+                {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied ? "Copied" : "Copy"}
+              </Button>
+              {downloadName && (
+                <Button type="button" variant="outline" size="xs" onClick={() => downloadJsonFile(downloadName, text)}>
+                  <Download className="h-3.5 w-3.5" /> Download
+                </Button>
+              )}
+              <SheetCloseIconButton label={`Close ${title}`} />
+            </div>
+          </SheetHeader>
+          <pre className="flex-1 overflow-auto bg-code-bg p-5 font-mono text-xs leading-relaxed text-code-fg">
+            {text}
+          </pre>
+        </SheetContent>
+      </Sheet>
+    </>
   );
 }

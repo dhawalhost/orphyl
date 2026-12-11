@@ -1,4 +1,6 @@
-import type { Provenance } from "../types/api";
+import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import type { Provenance } from "@/types/api";
 import { formatScope } from "./ScopeEditor";
 
 interface ProvenanceListProps {
@@ -22,9 +24,10 @@ export function ProvenanceList({
   return (
     <div>
       <h3
-        className={`font-semibold uppercase tracking-wide text-slate-500 ${
-          compact ? "mb-1.5 text-[11px]" : "mb-2 text-xs"
-        }`}
+        className={cn(
+          "font-semibold uppercase tracking-wide text-muted-foreground",
+          compact ? "mb-1.5 text-[11px]" : "mb-2 text-xs",
+        )}
       >
         {title}
       </h3>
@@ -35,22 +38,17 @@ export function ProvenanceList({
           return (
             <div
               key={path}
-              className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 text-xs ${
-                compact ? "px-2.5 py-1" : "px-3 py-1.5"
-              }`}
+              className={cn(
+                "flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-subtle text-xs",
+                compact ? "px-2.5 py-1.5" : "px-3 py-2",
+              )}
             >
-              <code className="text-slate-800">{path}</code>
-              <span
-                className={`rounded-full px-2 py-0.5 font-mono font-semibold ${
-                  isOv
-                    ? "bg-blue-50 text-blue-700"
-                    : "bg-slate-200 text-slate-700"
-                }`}
-              >
+              <code className="text-foreground">{path}</code>
+              <Badge variant={isOv ? "brand" : "mono"} className="font-mono">
                 {isOv
                   ? `${p.overlay ?? "overlay"}${scopeStr ? ` (${scopeStr})` : ""}`
                   : `base: ${p.definition ?? "definition"}`}
-              </span>
+              </Badge>
             </div>
           );
         })}

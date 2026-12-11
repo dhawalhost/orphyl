@@ -1,17 +1,33 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Play, SkipForward } from "lucide-react";
-import { ErrorBanner } from "../components/ErrorBanner";
-import { JsonCodeBox } from "../components/JsonCodeBox";
-import { OverlayPicker } from "../components/OverlayPicker";
-import { ProvenanceList } from "../components/ProvenanceList";
-import { ScopeEditor } from "../components/ScopeEditor";
-import { apiRequest } from "../lib/api";
+import { CheckCircle2, Play, Repeat, SkipForward } from "lucide-react";
+import { ErrorBanner } from "@/components/ErrorBanner";
+import { JsonCodeBox } from "@/components/JsonCodeBox";
+import { OverlayPicker } from "@/components/OverlayPicker";
+import { ProvenanceList } from "@/components/ProvenanceList";
+import { ScopeEditor } from "@/components/ScopeEditor";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { PageHeader } from "@/components/layout/PageHeader";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { apiRequest } from "@/lib/api";
 import type {
   DefinitionItem,
   Scope,
   TransformExecuteResponse,
   WorkspaceResponse,
-} from "../types/api";
+} from "@/types/api";
 
 interface TransformViewProps {
   workspace: WorkspaceResponse;
@@ -121,173 +137,180 @@ export function TransformView({ workspace }: TransformViewProps) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">
-          Transform Pipeline Playground
-        </h1>
-        <p className="text-sm text-slate-500">
-          Execute declarative JSON-to-JSON transform pipelines against runtime
-          inputs and inspect per-step execution traces and parameter provenance.
-        </p>
-      </div>
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        headingAs="h1"
+        title="Transform Pipeline Playground"
+        description="Execute declarative JSON-to-JSON transform pipelines against runtime inputs and inspect per-step execution traces and parameter provenance."
+      />
 
       <ErrorBanner kind="error" message={error} />
 
-      <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-white p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
-        <label className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-slate-600">
-            Transform Pipeline Definition
-          </span>
-          <select
-            id="transform-root"
-            name="transformRoot"
-            value={root}
-            onChange={(e) => setRoot(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 font-mono text-sm"
+      <Card>
+        <CardContent className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[1.2fr_1.4fr_auto] lg:items-start">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="transform-root">Transform Pipeline Definition</Label>
+            <NativeSelect
+              id="transform-root"
+              name="transformRoot"
+              value={root}
+              onChange={(e) => setRoot(e.target.value)}
+              className="font-mono"
+            >
+              {candidates.map((d) => (
+                <option key={d.ref} value={d.ref}>
+                  {d.ref}
+                  {isTransformDefinition(d) ? "" : " (non-pipeline)"}
+                </option>
+              ))}
+            </NativeSelect>
+          </div>
+
+          <ScopeEditor scope={scope} onChange={setScope} defaultKey="region" />
+
+          <Button
+            type="button"
+            disabled={!root || loading}
+            onClick={() => void runExecute()}
+            className="lg:mt-5"
           >
-            {candidates.map((d) => (
-              <option key={d.ref} value={d.ref}>
-                {d.ref}
-                {isTransformDefinition(d) ? "" : " (non-pipeline)"}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <ScopeEditor scope={scope} onChange={setScope} defaultKey="region" />
-
-        <button
-          type="button"
-          disabled={!root || loading}
-          onClick={() => void runExecute()}
-          className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50"
-        >
-          <Play className="h-4 w-4" />
-          {loading ? "Executing..." : "Execute"}
-        </button>
-      </div>
+            <Play className="h-4 w-4" />
+            {loading ? "Executing..." : "Execute"}
+          </Button>
+        </CardContent>
+      </Card>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-semibold text-slate-900">
-            Runtime JSON Input
-          </h2>
-          <textarea
-            id="transform-input"
-            name="transformInput"
-            rows={11}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            className="w-full rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-xs"
-          />
-          <OverlayPicker
-            overlays={workspace.overlays}
-            selectedOverlays={selectedOverlays}
-            onToggle={toggleOverlay}
-          />
-        </div>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">Runtime JSON Input</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            <Textarea
+              id="transform-input"
+              name="transformInput"
+              rows={11}
+              mono
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              className="bg-surface-subtle text-xs"
+            />
+            <OverlayPicker
+              overlays={workspace.overlays}
+              selectedOverlays={selectedOverlays}
+              onToggle={toggleOverlay}
+            />
+          </CardContent>
+        </Card>
 
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4">
-          {!result ? (
-            <div className="py-12 text-center text-xs text-slate-500">
-              Click <strong>Execute</strong> to inspect transformed JSON output,
-              parameter provenance, and step execution trace.
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Transform Outcome
-                </h2>
-                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-xs font-semibold text-slate-700">
-                  mode: {result.mode}
-                </span>
-              </div>
-
-              <JsonCodeBox
-                title="Output"
-                value={result.output ?? {}}
-                downloadName="transform-output.json"
-                maxHeightClass="max-h-72"
+        <Card>
+          <CardContent className="flex flex-col gap-3 p-4">
+            {!result ? (
+              <EmptyState
+                icon={<Repeat className="h-5 w-5" />}
+                title="No transform executed yet"
+                description="Click Execute to inspect transformed JSON output, parameter provenance, and step execution trace."
               />
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-foreground">
+                    Transform Outcome
+                  </h2>
+                  <Badge variant="mono">mode: {result.mode}</Badge>
+                </div>
 
-              <ProvenanceList
-                title="Parameter Provenance Used in Transform"
-                provenance={result.parameterProvenance}
-              />
-            </>
-          )}
-        </div>
+                <JsonCodeBox
+                  title="Output"
+                  value={result.output ?? {}}
+                  downloadName="transform-output.json"
+                  maxHeightClass="max-h-72"
+                />
+
+                <ProvenanceList
+                  title="Parameter Provenance Used in Transform"
+                  provenance={result.parameterProvenance}
+                />
+              </>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {result && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-900">
-            Step Execution Trace ({result.trace.length})
-          </h2>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 text-[11px] uppercase text-slate-500">
-                  <th className="py-1.5 pr-3">Step ID</th>
-                  <th className="py-1.5 pr-3">Op</th>
-                  <th className="py-1.5 pr-3">Target</th>
-                  <th className="py-1.5 pr-3">Items</th>
-                  <th className="py-1.5 pr-3">Params</th>
-                  <th className="py-1.5">Status</th>
-                </tr>
-              </thead>
-              <tbody>
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-sm">
+              Step Execution Trace ({result.trace.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="h-8 py-1.5 pr-3 text-[11px]">
+                    Step ID
+                  </TableHead>
+                  <TableHead className="h-8 py-1.5 pr-3 text-[11px]">
+                    Op
+                  </TableHead>
+                  <TableHead className="h-8 py-1.5 pr-3 text-[11px]">
+                    Target
+                  </TableHead>
+                  <TableHead className="h-8 py-1.5 pr-3 text-[11px]">
+                    Items
+                  </TableHead>
+                  <TableHead className="h-8 py-1.5 pr-3 text-[11px]">
+                    Params
+                  </TableHead>
+                  <TableHead className="h-8 py-1.5 text-[11px]">
+                    Status
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {result.trace.map((st) => (
-                  <tr
-                    key={st.stepId}
-                    className="border-b border-slate-100 font-mono"
-                  >
-                    <td className="py-2 pr-3 font-semibold text-slate-900">
+                  <TableRow key={st.stepId} className="font-mono text-xs">
+                    <TableCell className="py-2 pr-3 font-semibold text-foreground">
                       {st.stepId}
-                    </td>
-                    <td className="py-2 pr-3">
-                      <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                        {st.op}
-                      </span>
-                    </td>
-                    <td className="py-2 pr-3 text-slate-700">
+                    </TableCell>
+                    <TableCell className="py-2 pr-3 font-sans">
+                      <Badge variant="mono">{st.op}</Badge>
+                    </TableCell>
+                    <TableCell className="py-2 pr-3 text-muted-foreground">
                       {st.target || "/"}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-600">
+                    </TableCell>
+                    <TableCell className="py-2 pr-3 text-muted-foreground">
                       {st.itemsIn !== undefined || st.itemsOut !== undefined
                         ? `${st.itemsIn ?? 0} → ${st.itemsOut ?? 0}`
                         : "-"}
-                    </td>
-                    <td className="py-2 pr-3 text-slate-600">
+                    </TableCell>
+                    <TableCell className="py-2 pr-3 text-muted-foreground">
                       {st.paramPaths && st.paramPaths.length > 0
                         ? st.paramPaths.join(", ")
                         : "-"}
-                    </td>
-                    <td className="py-2">
+                    </TableCell>
+                    <TableCell className="py-2 font-sans">
                       {st.skipped ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                        <Badge variant="outline" className="gap-1">
                           <SkipForward className="h-3 w-3" />
                           SKIPPED
-                        </span>
+                        </Badge>
                       ) : st.applied ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
+                        <Badge variant="success" className="gap-1">
                           <CheckCircle2 className="h-3 w-3" />
                           APPLIED
-                        </span>
+                        </Badge>
                       ) : (
-                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                          NO-OP
-                        </span>
+                        <Badge variant="outline">NO-OP</Badge>
                       )}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       )}
     </div>
   );
