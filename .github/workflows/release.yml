@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag name to release (defaults to ref_name)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: studio/ui/package-lock.json
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Studio UI dependencies
+        run: npm --prefix studio/ui ci
+
+      - name: Typecheck and build Studio UI
+        run: npm --prefix studio/ui run build
+
+      - name: Check Studio UI dist is up to date
+        run: |
+          if [ -n "$(git status --porcelain studio/web/dist)" ]; then
+            echo "studio/web/dist is out of date; run 'make ui-build' and commit the updated bundle."
+            git status --short studio/web/dist
+            exit 1
+          fi
+
+      - name: Vet Go packages
+        run: go vet ./...
+
+      - name: Run Go tests
+        run: go test -race ./...
+
+      - name: Build cross-platform release archives
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for target in "linux/amd64" "linux/arm64" "darwin/amd64" "darwin/arm64" "windows/amd64"; do
+            GOOS="${target%/*}"
+            GOARCH="${target#*/}"
+            STAGE="$(mktemp -d)"
+            BIN="orphyl"
+            if [ "$GOOS" = "windows" ]; then
+              BIN="orphyl.exe"
+            fi
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags="-s -w" -o "$STAGE/$BIN" ./cmd/orphyl
+            cp README.md LICENSE "$STAGE/"
+            if [ "$GOOS" = "windows" ]; then
+              (cd "$STAGE" && zip -q -r "$GITHUB_WORKSPACE/dist/orphyl_${TAG}_${GOOS}_${GOARCH}.zip" .)
+            else
+              tar -C "$STAGE" -czf "dist/orphyl_${TAG}_${GOOS}_${GOARCH}.tar.gz" .
+            fi
+            rm -rf "$STAGE"
+          done
+          (cd dist && sha256sum *.tar.gz *.zip > checksums.txt)
+
+      - name: Extract release notes and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          VER="${TAG#v}"
+          NOTES_FILE="$(mktemp)"
+          awk -v ver="$VER" '
+            $0 ~ "^## \\[" ver "\\]" { in_sec=1; next }
+            in_sec && /^## \[/ { exit }
+            in_sec { print }
+          ' CHANGELOG.md > "$NOTES_FILE"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            if [ -s "$NOTES_FILE" ]; then
+              gh release edit "$TAG" --notes-file "$NOTES_FILE"
+            fi
+          else
+            if [ -s "$NOTES_FILE" ]; then
+              gh release create "$TAG" dist/* --title "Orphyl $TAG" --notes-file "$NOTES_FILE"
+            else
+              gh release create "$TAG" dist/* --title "Orphyl $TAG" --generate-notes
+            fi
+          fi
