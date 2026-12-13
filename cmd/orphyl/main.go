@@ -37,55 +37,71 @@ func (m *multiFlag) Set(val string) error {
 	return nil
 }
 
+type cliApp struct {
+	stdin  io.Reader
+	stdout io.Writer
+	stderr io.Writer
+}
+
 func main() {
-	if len(os.Args) < 2 {
-		printUsage()
-		os.Exit(2)
+	app := &cliApp{
+		stdin:  os.Stdin,
+		stdout: os.Stdout,
+		stderr: os.Stderr,
+	}
+	os.Exit(app.run(os.Args[1:]))
+}
+
+func (a *cliApp) run(args []string) int {
+	if len(args) < 1 {
+		a.printUsage()
+		return 2
 	}
 
-	subcmd := os.Args[1]
-	args := os.Args[2:]
+	subcmd := args[0]
+	rest := args[1:]
 
 	var err error
 	switch subcmd {
 	case "validate":
-		err = runValidate(args)
+		err = a.runValidate(rest)
 	case "graph":
-		err = runGraph(args)
+		err = a.runGraph(rest)
 	case "resolve":
-		err = runResolve(args)
+		err = a.runResolve(rest)
 	case "diff":
-		err = runDiff(args)
+		err = a.runDiff(rest)
 	case "migrate":
-		err = runMigrate(args)
+		err = a.runMigrate(rest)
 	case "evaluate":
-		err = runEvaluate(args)
+		err = a.runEvaluate(rest)
 	case "transform":
-		err = runTransform(args)
+		err = a.runTransform(rest)
 	case "render":
-		err = runRender(args)
+		err = a.runRender(rest)
 	case "run":
-		err = runWorkflow(args)
+		err = a.runWorkflow(rest)
 	case "ui":
-		err = runUI(args)
+		err = a.runUI(rest)
 	case "studio":
-		err = runStudio(args)
+		err = a.runStudio(rest)
 	case "-h", "--help", "help":
-		printUsage()
-		return
+		a.printUsage()
+		return 0
 	default:
-		printUsage()
-		os.Exit(2)
+		a.printUsage()
+		return 2
 	}
 
 	if err != nil {
-		printError(err)
-		os.Exit(1)
+		a.printError(err)
+		return 1
 	}
+	return 0
 }
 
-func printUsage() {
-	fmt.Fprintln(os.Stderr, `Usage: orphyl <command> [flags]
+func (a *cliApp) printUsage() {
+	fmt.Fprintln(a.stderr, `Usage: orphyl <command> [flags]
 
 Commands:
   validate  --pack <dir>
@@ -101,9 +117,9 @@ Commands:
   studio    --pack <dir> [--addr <host:port>] [--write]`)
 }
 
-func runValidate(args []string) error {
+func (a *cliApp) runValidate(args []string) error {
 	fs := flag.NewFlagSet("validate", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(a.stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -138,12 +154,12 @@ func runValidate(args []string) error {
 		"kinds":       kindRefs,
 		"definitions": defRefs,
 	}
-	return writeJSON(out)
+	return a.writeJSON(out)
 }
 
-func runGraph(args []string) error {
+func (a *cliApp) runGraph(args []string) error {
 	fs := flag.NewFlagSet("graph", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(a.stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	rootStr := fs.String("root", "", "root reference (<kind>/<id>@<version>)")
 	if err := fs.Parse(args); err != nil {
@@ -184,12 +200,12 @@ func runGraph(args []string) error {
 		"dependencies": depsOut,
 		"edges":        edges,
 	}
-	return writeJSON(out)
+	return a.writeJSON(out)
 }
 
-func runResolve(args []string) error {
+func (a *cliApp) runResolve(args []string) error {
 	fs := flag.NewFlagSet("resolve", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(a.stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	rootStr := fs.String("root", "", "root reference (<kind>/<id>@<version>)")
 	tenant := fs.String("tenant", "", "shorthand for --scope tenant=<t>")
@@ -228,12 +244,12 @@ func runResolve(args []string) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(resolved)
+	return a.writeJSON(resolved)
 }
 
-func runDiff(args []string) error {
+func (a *cliApp) runDiff(args []string) error {
 	fs := flag.NewFlagSet("diff", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(a.stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	beforeRootStr := fs.String("root", "", "before root reference (<kind>/<id>@<version>)")
 	afterRootStr := fs.String("after-root", "", "optional after root reference (defaults to --root)")
@@ -289,12 +305,12 @@ func runDiff(args []string) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(diff)
+	return a.writeJSON(diff)
 }
 
-func runMigrate(args []string) error {
+func (a *cliApp) runMigrate(args []string) error {
 	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(a.stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	migrationPath := fs.String("migration", "", "path to migration JSON file")
 	targetStr := fs.String("target", "", "source definition reference (<kind>/<id>@<version>)")
@@ -342,7 +358,7 @@ func runMigrate(args []string) error {
 		if err != nil {
 			return err
 		}
-		return writeJSON(struct {
+		return a.writeJSON(struct {
 			migrate.Result
 			WrittenFiles []string `json:"writtenFiles"`
 		}{
@@ -350,12 +366,12 @@ func runMigrate(args []string) error {
 			WrittenFiles: written,
 		})
 	}
-	return writeJSON(res)
+	return a.writeJSON(res)
 }
 
-func runStudio(args []string) error {
+func (a *cliApp) runStudio(args []string) error {
 	fs := flag.NewFlagSet("studio", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(a.stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	addr := fs.String("addr", "127.0.0.1:8080", "HTTP listen address")
 	write := fs.Bool("write", false, "persist authored Definitions, Overlays, and Migrations to --pack directory")
@@ -386,7 +402,7 @@ func runStudio(args []string) error {
 		if *write {
 			mode = "writable (--write enabled)"
 		}
-		fmt.Fprintf(os.Stderr, "Orphyl Studio listening on http://%s (pack: %s, mode: %s)\n", *addr, *packDir, mode)
+		fmt.Fprintf(a.stderr, "Orphyl Studio listening on http://%s (pack: %s, mode: %s)\n", *addr, *packDir, mode)
 		if lErr := httpSrv.ListenAndServe(); lErr != nil && !errors.Is(lErr, http.ErrServerClosed) {
 			errCh <- lErr
 		}
@@ -403,8 +419,8 @@ func runStudio(args []string) error {
 	}
 }
 
-func runEvaluate(args []string) error {
-	return runGraphInputCommand(
+func (a *cliApp) runEvaluate(args []string) error {
+	return a.runGraphInputCommand(
 		"evaluate",
 		"decision table reference (<kind>/<id>@<version>)",
 		"validate decision table and param pointers without evaluating input",
@@ -416,8 +432,8 @@ func runEvaluate(args []string) error {
 	)
 }
 
-func runTransform(args []string) error {
-	return runGraphInputCommand(
+func (a *cliApp) runTransform(args []string) error {
+	return a.runGraphInputCommand(
 		"transform",
 		"transform pipeline reference (<kind>/<id>@<version>)",
 		"validate transform pipeline and param pointers without executing input",
@@ -429,8 +445,8 @@ func runTransform(args []string) error {
 	)
 }
 
-func runRender(args []string) error {
-	return runGraphInputCommand(
+func (a *cliApp) runRender(args []string) error {
+	return a.runGraphInputCommand(
 		"render",
 		"template spec reference (<kind>/<id>@<version>)",
 		"validate template syntax, slots, and param pointers without rendering input",
@@ -442,8 +458,8 @@ func runRender(args []string) error {
 	)
 }
 
-func runUI(args []string) error {
-	return runGraphInputCommand(
+func (a *cliApp) runUI(args []string) error {
+	return a.runGraphInputCommand(
 		"ui",
 		"ui spec reference (<kind>/<id>@<version>)",
 		"validate dynamic UI schema, expressions, labels, and param pointers without evaluating input",
@@ -455,9 +471,9 @@ func runUI(args []string) error {
 	)
 }
 
-func runWorkflow(args []string) error {
+func (a *cliApp) runWorkflow(args []string) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(a.stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	rootStr := fs.String("root", "", "workflow spec reference (<kind>/<id>@<version>)")
 	inputPath := fs.String("input", "", "runtime input JSON file path (or '-' for stdin)")
@@ -472,7 +488,7 @@ func runWorkflow(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return execGraphInputFlags(
+	return a.execGraphInputFlags(
 		*packDir, *rootStr, *inputPath, *validateOnly,
 		*tenant, *env, scopePairs, overlayPaths,
 		workflow.Validate,
@@ -482,14 +498,14 @@ func runWorkflow(args []string) error {
 	)
 }
 
-func runGraphInputCommand(
+func (a *cliApp) runGraphInputCommand(
 	name, rootUsage, validateUsage string,
 	args []string,
 	validateFn func(engine.ResolvedGraph) error,
 	execFn func(engine.ResolvedGraph, json.RawMessage) (any, error),
 ) error {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
+	fs.SetOutput(a.stderr)
 	packDir := fs.String("pack", "", "path to pack directory")
 	rootStr := fs.String("root", "", rootUsage)
 	inputPath := fs.String("input", "", "runtime input JSON file path (or '-' for stdin)")
@@ -503,14 +519,14 @@ func runGraphInputCommand(
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	return execGraphInputFlags(
+	return a.execGraphInputFlags(
 		*packDir, *rootStr, *inputPath, *validateOnly,
 		*tenant, *env, scopePairs, overlayPaths,
 		validateFn, execFn,
 	)
 }
 
-func execGraphInputFlags(
+func (a *cliApp) execGraphInputFlags(
 	packDir, rootStr, inputPath string,
 	validateOnly bool,
 	tenant, env string,
@@ -551,7 +567,7 @@ func execGraphInputFlags(
 		if err := validateFn(resolved); err != nil {
 			return err
 		}
-		return writeJSON(map[string]any{
+		return a.writeJSON(map[string]any{
 			"status": "valid",
 			"root":   root.String(),
 		})
@@ -559,7 +575,7 @@ func execGraphInputFlags(
 
 	var inputBytes []byte
 	if inputPath == "-" {
-		inputBytes, err = io.ReadAll(os.Stdin)
+		inputBytes, err = io.ReadAll(a.stdin)
 	} else {
 		inputBytes, err = os.ReadFile(inputPath)
 	}
@@ -571,7 +587,7 @@ func execGraphInputFlags(
 	if err != nil {
 		return err
 	}
-	return writeJSON(res)
+	return a.writeJSON(res)
 }
 
 func buildScope(pairs []string, tenant, env string) (engine.Scope, error) {
@@ -608,20 +624,20 @@ func loadOverlays(paths []string) ([]engine.Overlay, error) {
 	return overlays, nil
 }
 
-func writeJSON(v any) error {
-	enc := json.NewEncoder(os.Stdout)
+func (a *cliApp) writeJSON(v any) error {
+	enc := json.NewEncoder(a.stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
 }
 
-func printError(err error) {
+func (a *cliApp) printError(err error) {
 	var engErr *engine.Error
 	if errors.As(err, &engErr) {
 		b, mErr := json.MarshalIndent(engErr, "", "  ")
 		if mErr == nil {
-			fmt.Fprintln(os.Stderr, string(b))
+			fmt.Fprintln(a.stderr, string(b))
 			return
 		}
 	}
-	fmt.Fprintln(os.Stderr, err.Error())
+	fmt.Fprintln(a.stderr, err.Error())
 }

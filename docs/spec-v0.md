@@ -1,6 +1,6 @@
 # Orphyl — Provisional v0 Specification
 
-> **Status: PROVISIONAL (Not Locked).** This specification documents the exact behavior implemented in `engine/` today. Prototype integration and stress tests may change or refine these contracts before any v0 lock.
+> **Status: PROVISIONAL (Not Locked).** This specification documents the exact behavior implemented in `engine/` today. Real-world host integrations and external feedback (Phase P6) may refine these contracts before the v1.0 lock.
 
 ---
 

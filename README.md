@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-# Orphyl (v0 Prototype)
+# Orphyl
 
 *Definitions. Composed.*
 
@@ -14,9 +14,9 @@
 
 Orphyl makes complex application definitions reusable, connected, versioned, safely customizable, and explainable—without forcing applications to build that infrastructure themselves.
 
-> **Status:** Provisional v0 prototype (specification not locked).
+> **Status:** v0.5 Public Preview / Beta — embeddable Go engine and modular Layer 2 runtimes; Go API and JSON spec remain provisional on `v0.x` until the `v1.0` lock. See [CHANGELOG.md](CHANGELOG.md) and [docs/status.md](docs/status.md).
 
-## Capabilities (v0)
+## Capabilities
 
 - **Pack-driven Kind registration** (`KindRegistry`): JSON Schema (Draft 2020-12) compilation, external `$ref` blocking, reference rules, override policies, and multi-version Kind coexistence.
 - **Immutable Definition snapshots** (`DefinitionStore`): Exact `kind/id@version` identity, canonical SHA-256 content hash, and required explicit Kind schema version pinning (`metadata.kindVersion`).
@@ -33,7 +33,7 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Workflow Engine** (`workflow/`, `packs/workflows/`, `orphyl run`): Pure declarative DAG orchestrator composing `decision`, `transform`, `template`, `action`, and `set` steps in deterministic topological order (`when` & `dependency_skipped` propagation with `runOnSkippedDep`; host `ActionFunc` callbacks; `--dry-run` mode; `context.Context` cancellation; pre-compiled `CompiledWorkflow`; Studio `POST /api/v1/workflows/run`) with per-step and workflow-level provenance.
 - **Dynamic UI Engine** (`ui/`, `packs/ui/`, `orphyl ui`): Pure declarative form, detail, and wizard specification evaluator (`sections`, `fields`, `actions`; dynamic `visibleWhen`/`disabledWhen`/`readOnlyWhen`/`requiredWhen`; `defaultExpr`/`valueExpr`; param-backed options and `big.Rat` numeric/length/regex/expr validations; pre-compiled `CompiledUI`; Studio `POST /api/v1/ui/evaluate` + live preview playground) with field and parameter provenance.
 
-## Provisional v0 Design Decisions
+## Core Design Decisions (v0.x)
 
 1. **Required Explicit Kind Version Pinning:** Every `Definition` must explicitly specify `metadata.kindVersion` (`DEF_MISSING_KIND_VERSION` if omitted). Adding a newer Kind version later never breaks or silently re-validates older immutable snapshots.
 2. **Canonical Provenance Location:** `ResolvedGraph` stores effective-value provenance once per node inside `definitions[key].provenance` (`ResolvedDefinition.Provenance`).
@@ -179,6 +179,7 @@ go test -v ./...
 - [Pack Authoring Guide](docs/pack-authoring.md) — pack layout, authoring Kinds/Definitions/Overlays, and troubleshooting.
 - [Embedding & CLI Reference](docs/embedding-and-cli.md) — Go library integration guide and `orphyl` CLI commands.
 - [Project Status & Roadmap](docs/status.md) — completed milestones, provisional v0 decisions, and open design questions.
+- [Changelog](CHANGELOG.md) — release history from `v0.1.0` onward.
 - [Architecture & Development Handoff](docs/handoff.md) — original design export, product thesis, and domain examples.
 
 ## License

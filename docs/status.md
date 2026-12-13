@@ -1,6 +1,6 @@
 # Orphyl — Project Status
 
-> **Status:** Provisional v0 prototype (specification is not locked).
+> **Status:** v0.5 Public Preview / Beta (specification remains provisional on `v0.x` until the `v1.0` lock).
 
 ## Source-of-Truth Order
 
@@ -118,6 +118,11 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 ### 19. Multi-Tenant Execution Guardrails & Open-Core Boundary
 - Added configurable, pure execution guardrails (`DefaultLimits()`, `Limits`, `SetLimits` / `WithLimits` / `ParseWithLimits` / `EvalWithLimits`, and `*_LIMIT_EXCEEDED` error codes) across all 6 Layer 2 engines (`expr/`, `decision/`, `transform/`, `template/`, `workflow/`, `ui/`) covering AST size/depth, eval steps, string output bytes, rule/step/field/option counts, condition/template/block nesting depth, and loop/array bounds.
 - Documented the two-repository Open-Core split (`orphyl` Apache 2.0 vs. closed-source Layer 3 SaaS Control Plane) in [open-core-architecture.md](open-core-architecture.md) and documented guardrail APIs in [embedding-and-cli.md](embedding-and-cli.md).
+
+### 20. v0.5 Public Preview / Beta Readiness & Hardening
+- Applied Orphyl Studio UI branding, self-hosted Montserrat fonts, and README header assets (`docs/assets/`) while separating the full brand kit outside the open-source repository (`v0.5.1`).
+- Repositioned living documentation (`README.md`, `docs/status.md`, `docs/core-architecture.md`, `docs/spec-v0.md`) from prototype framing to **v0.5 Public Preview / Beta** and added [CHANGELOG.md](../CHANGELOG.md).
+- Added CLI unit and end-to-end test suite in `cmd/orphyl/main_test.go` and Go fuzz tests for untrusted-input parsers in `expr/fuzz_test.go`, `template/fuzz_test.go`, and `engine/fuzz_test.go`.
 
 ---
 
