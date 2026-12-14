@@ -18,9 +18,10 @@ type registeredKind struct {
 
 // KindRegistry stores pack-defined Kind declarations indexed by (id, version).
 type KindRegistry struct {
-	mu             sync.RWMutex
-	entries        map[string]registeredKind
-	kindVersioning map[string]bool
+	mu              sync.RWMutex
+	entries         map[string]registeredKind
+	kindVersioning  map[string]bool
+	graphValidators []GraphValidator
 }
 
 // NewKindRegistry creates an empty KindRegistry.
@@ -231,7 +232,7 @@ func validateOverrideRule(artifact, pathPrefix string, rule OverrideRule) ([]str
 		}
 	}
 	switch rule.Operation {
-	case OpReplaceScalar, OpMapEntryAddOrReplace, OpMapEntryReplace, OpArrayEntryUpsert, OpArrayEntryReplace:
+	case OpReplaceScalar, OpReplaceValue, OpMapEntryAddOrReplace, OpMapEntryReplace, OpArrayEntryUpsert, OpArrayEntryReplace:
 	default:
 		return nil, newError(CodeOverlayUnsupportedOp, artifact, pathPrefix+"/operation", fmt.Sprintf("unsupported override operation %q", rule.Operation))
 	}
@@ -458,6 +459,61 @@ func (r *KindRegistry) ValidateSpecAll(kindID, version, artifact string, specJSO
 	for _, fn := range validators {
 		if err := fn(artifact, specJSON); err != nil {
 			errs = append(errs, asEngineErrors(err, CodeConstraintViolation, artifact, "/spec")...)
+		}
+	}
+	return errs
+}
+
+// RegisterGraphValidator attaches a pure, deterministic cross-definition GraphValidator hook
+// to run after built-in graph constraints during BuildGraph, ValidateGraphAll, and Resolver.Resolve.
+func (r *KindRegistry) RegisterGraphValidator(fn GraphValidator) error {
+	if r == nil {
+		return newError(CodeKindInvalid, "", "", "kind registry is nil")
+	}
+	if fn == nil {
+		return newError(CodeKindInvalid, "", "", "graph validator function cannot be nil")
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.graphValidators = append(r.graphValidators, fn)
+	return nil
+}
+
+// ValidateGraphHooks runs all registered GraphValidators against effectiveSpecs in registration order,
+// stopping on the first error.
+func (r *KindRegistry) ValidateGraphHooks(root Reference, effectiveSpecs map[string][]byte) error {
+	errs := r.ValidateGraphHooksAll(root, effectiveSpecs)
+	if len(errs) > 0 {
+		return errs[0]
+	}
+	return nil
+}
+
+// ValidateGraphHooksAll runs all registered GraphValidators against cloned copies of effectiveSpecs
+// and returns every returned error.
+func (r *KindRegistry) ValidateGraphHooksAll(root Reference, effectiveSpecs map[string][]byte) []*Error {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	var validators []GraphValidator
+	if len(r.graphValidators) > 0 {
+		validators = append([]GraphValidator(nil), r.graphValidators...)
+	}
+	r.mu.RUnlock()
+	if len(validators) == 0 {
+		return nil
+	}
+
+	rootKey := root.String()
+	var errs []*Error
+	for _, fn := range validators {
+		clonedSpecs := make(map[string][]byte, len(effectiveSpecs))
+		for k, v := range effectiveSpecs {
+			clonedSpecs[k] = CloneBytes(v)
+		}
+		if err := fn(root, clonedSpecs); err != nil {
+			errs = append(errs, asEngineErrors(err, CodeConstraintViolation, rootKey, "/spec")...)
 		}
 	}
 	return errs

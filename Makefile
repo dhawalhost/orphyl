@@ -1,5 +1,6 @@
 UI_DIR := studio/ui
 BINARY := orphyl
+VERSION ?= dev
 PACK ?= ./packs/traffic_routing
 ADDR ?= 127.0.0.1:8080
 
@@ -35,10 +36,10 @@ ui-dev:
 	npm --prefix $(UI_DIR) run dev
 
 build: ui-build
-	go build -o $(BINARY) ./cmd/orphyl
+	go build -ldflags="-X main.buildVersion=$(VERSION)" -o $(BINARY) ./cmd/orphyl
 
 build-go:
-	go build -o $(BINARY) ./cmd/orphyl
+	go build -ldflags="-X main.buildVersion=$(VERSION)" -o $(BINARY) ./cmd/orphyl
 
 vet:
 	go vet ./...

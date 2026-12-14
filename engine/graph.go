@@ -123,6 +123,9 @@ func BuildGraph(store SnapshotReader, registry *KindRegistry, root Reference) (*
 			return nil, err
 		}
 	}
+	if err := registry.ValidateGraphHooks(root, specsByKey); err != nil {
+		return nil, err
+	}
 
 	return g, nil
 }
@@ -219,6 +222,7 @@ func ValidateGraphAll(store SnapshotReader, registry *KindRegistry, root Referen
 		}
 		errs = append(errs, ValidateGraphConstraintsAll(kind, key, snap.Definition.Spec, specsByKey)...)
 	}
+	errs = append(errs, registry.ValidateGraphHooksAll(root, specsByKey)...)
 
 	return errs
 }

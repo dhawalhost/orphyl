@@ -183,3 +183,20 @@ type UIEvaluateRequest struct {
 	InlineOverlays []engine.Overlay `json:"inlineOverlays,omitempty"`
 	Input          json.RawMessage  `json:"input"`
 }
+
+// MaterializeRequest expands a resolved graph into a single nested JSON tree with remapped provenance.
+type MaterializeRequest struct {
+	Root             string           `json:"root"`
+	Scope            engine.Scope     `json:"scope"`
+	OverlayKeys      []string         `json:"overlayKeys,omitempty"`
+	InlineOverlays   []engine.Overlay `json:"inlineOverlays,omitempty"`
+	MaxDepth         int              `json:"maxDepth,omitempty"`
+	IncludeKinds     []string         `json:"includeKinds,omitempty"`
+	ExcludeKinds     []string         `json:"excludeKinds,omitempty"`
+	RefAnnotationKey string           `json:"refAnnotationKey,omitempty"`
+}
+
+// BundleFreezeRequest freezes the dependency graph rooted at Root into an immutable Bundle.
+type BundleFreezeRequest struct {
+	Root string `json:"root"`
+}

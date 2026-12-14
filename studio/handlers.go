@@ -98,7 +98,7 @@ func (s *Server) handleGraph(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "root query parameter is required"})
 		return
 	}
-	root, err := engine.ParseReference(rootStr)
+	root, err := engine.ParseAnyReference(rootStr)
 	if err != nil {
 		writeEngineError(w, err)
 		return
@@ -144,7 +144,7 @@ func (s *Server) handleResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	root, err := engine.ParseReference(strings.TrimSpace(req.Root))
+	root, err := engine.ParseAnyReference(strings.TrimSpace(req.Root))
 	if err != nil {
 		writeEngineError(w, err)
 		return
@@ -186,14 +186,14 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	beforeRoot, err := engine.ParseReference(strings.TrimSpace(req.BeforeRoot))
+	beforeRoot, err := engine.ParseAnyReference(strings.TrimSpace(req.BeforeRoot))
 	if err != nil {
 		writeEngineError(w, err)
 		return
 	}
 	afterRoot := beforeRoot
 	if strings.TrimSpace(req.AfterRoot) != "" {
-		afterRoot, err = engine.ParseReference(strings.TrimSpace(req.AfterRoot))
+		afterRoot, err = engine.ParseAnyReference(strings.TrimSpace(req.AfterRoot))
 		if err != nil {
 			writeEngineError(w, err)
 			return
@@ -258,7 +258,11 @@ func (s *Server) handleDefinitions(w http.ResponseWriter, r *http.Request) {
 
 	var writtenFile string
 	if s.writable {
-		writtenFile, err = writeImmutableJSON(s.packDir, "definitions", storedDef.Metadata.ID, storedDef.Metadata.Version, storedDef)
+		if s.registry.IsUnversionedKind(storedDef.Kind) {
+			writtenFile, err = writeUpsertJSON(s.packDir, "definitions", storedDef.Kind, storedDef.Metadata.ID, storedDef)
+		} else {
+			writtenFile, err = writeImmutableJSON(s.packDir, "definitions", storedDef.Metadata.ID, storedDef.Metadata.Version, storedDef)
+		}
 		if err != nil {
 			writeEngineError(w, err)
 			return
@@ -588,13 +592,75 @@ func (s *Server) handleWorkflowRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+func (s *Server) handleMaterialize(w http.ResponseWriter, r *http.Request) {
+	var req MaterializeRequest
+	if err := decodeStrictBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	resolved, err := s.resolveGraphForRequest(req.Root, req.Scope, req.OverlayKeys, req.InlineOverlays)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	mat, err := engine.Materialize(s.registry, resolved, engine.MaterializeOptions{
+		MaxDepth:         req.MaxDepth,
+		IncludeKinds:     req.IncludeKinds,
+		ExcludeKinds:     req.ExcludeKinds,
+		RefAnnotationKey: req.RefAnnotationKey,
+	})
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, mat)
+}
+
+func (s *Server) handleImpact(w http.ResponseWriter, r *http.Request) {
+	targetStr := strings.TrimSpace(r.URL.Query().Get("target"))
+	if targetStr == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "target query parameter is required"})
+		return
+	}
+	target, err := engine.ParseAnyReference(targetStr)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	report, err := s.store.FindDependents(target)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
+func (s *Server) handleBundleFreeze(w http.ResponseWriter, r *http.Request) {
+	var req BundleFreezeRequest
+	if err := decodeStrictBody(w, r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	root, err := engine.ParseAnyReference(strings.TrimSpace(req.Root))
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	bundle, err := engine.FreezeBundle(s.store, s.registry, root)
+	if err != nil {
+		writeEngineError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, bundle)
+}
+
 func (s *Server) resolveGraphForRequest(
 	rootStr string,
 	scope engine.Scope,
 	overlayKeys []string,
 	inlineOverlays []engine.Overlay,
 ) (engine.ResolvedGraph, error) {
-	root, err := engine.ParseReference(strings.TrimSpace(rootStr))
+	root, err := engine.ParseAnyReference(strings.TrimSpace(rootStr))
 	if err != nil {
 		return engine.ResolvedGraph{}, err
 	}
@@ -637,116 +703,26 @@ func (s *Server) handleGraphInputEndpoint(
 }
 
 func (s *Server) validateDefinitionCandidate(def engine.Definition) (engine.Definition, string, error) {
-	refStr := def.Ref().String()
-	if def.APIVersion != engine.APIVersionV1 {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefInvalid,
-			Artifact: refStr,
-			Path:     "/apiVersion",
-			Message:  fmt.Sprintf("unsupported apiVersion %q; expected %q", def.APIVersion, engine.APIVersionV1),
-		}
-	}
-	for _, check := range []struct {
-		val, name, path string
-	}{
-		{def.Kind, "definition kind", "/kind"},
-		{def.Metadata.ID, "definition metadata.id", "/metadata/id"},
-		{def.Metadata.Version, "definition metadata.version", "/metadata/version"},
-	} {
-		if err := validateIDValue(check.val, check.name, engine.CodeDefInvalid, refStr, check.path); err != nil {
-			return engine.Definition{}, "", err
-		}
-	}
-	if def.Kind == engine.KindType || def.Kind == engine.OverlayType {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefInvalid,
-			Artifact: refStr,
-			Path:     "/kind",
-			Message:  fmt.Sprintf("%q is a meta-kind, not a definition kind", def.Kind),
-		}
-	}
-	if def.Metadata.Version == "latest" {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefInvalid,
-			Artifact: refStr,
-			Path:     "/metadata/version",
-			Message:  "definition version \"latest\" is not allowed",
-		}
-	}
-	if strings.TrimSpace(def.Metadata.KindVersion) == "" {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefMissingKindVersion,
-			Artifact: refStr,
-			Path:     "/metadata/kindVersion",
-			Message:  "definition metadata.kindVersion is required to pin the exact Kind schema version",
-		}
-	}
-	if err := validateIDValue(def.Metadata.KindVersion, "definition metadata.kindVersion", engine.CodeDefInvalid, refStr, "/metadata/kindVersion"); err != nil {
-		return engine.Definition{}, "", err
-	}
-	if def.Metadata.KindVersion == "latest" {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefInvalid,
-			Artifact: refStr,
-			Path:     "/metadata/kindVersion",
-			Message:  "kindVersion \"latest\" is not allowed",
-		}
-	}
-
-	if _, err := s.store.Get(def.Ref()); err == nil {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefAlreadyExists,
-			Artifact: refStr,
-			Message:  fmt.Sprintf("snapshot %s already exists and is immutable", refStr),
-		}
-	}
-
-	kind, compiled, err := s.registry.Get(def.Kind, def.Metadata.KindVersion)
+	candidateSnap, err := engine.ValidateDefinition(s.registry, def)
 	if err != nil {
 		return engine.Definition{}, "", err
 	}
-	if err := compiled.Validate(refStr, def.Spec); err != nil {
-		return engine.Definition{}, "", err
-	}
+	storedDef := candidateSnap.Definition
+	refStr := storedDef.Ref().String()
 
-	specObj, err := engine.DecodeJSONObject(def.Spec)
-	if err != nil {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefInvalid,
-			Artifact: refStr,
-			Path:     "/spec",
-			Message:  "definition spec must be a JSON object",
-			Cause:    err,
+	if !s.registry.IsUnversionedKind(storedDef.Kind) {
+		if _, err := s.store.Get(storedDef.Ref()); err == nil {
+			return engine.Definition{}, "", &engine.Error{
+				Code:     engine.CodeDefAlreadyExists,
+				Artifact: refStr,
+				Message:  fmt.Sprintf("snapshot %s already exists and is immutable", refStr),
+			}
 		}
 	}
-	canonBytes, err := engine.CanonicalMarshal(specObj)
+
+	kind, _, err := s.registry.Get(storedDef.Kind, candidateSnap.KindVersion)
 	if err != nil {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefInvalid,
-			Artifact: refStr,
-			Path:     "/spec",
-			Message:  "failed to canonicalize spec JSON",
-			Cause:    err,
-		}
-	}
-	canonSpec := json.RawMessage(canonBytes)
-
-	if err := engine.ValidateLocalConstraints(kind, refStr, canonSpec); err != nil {
 		return engine.Definition{}, "", err
-	}
-	if err := s.registry.ValidateSpec(def.Kind, kind.Metadata.Version, refStr, canonSpec); err != nil {
-		return engine.Definition{}, "", err
-	}
-
-	storedDef := engine.Definition{
-		APIVersion: def.APIVersion,
-		Kind:       def.Kind,
-		Metadata:   def.Metadata,
-		Spec:       canonSpec,
-	}
-	candidateSnap := engine.Snapshot{
-		Definition:  storedDef,
-		KindVersion: kind.Metadata.Version,
 	}
 
 	refs, err := engine.ValidateReferences(s.store, s.registry, candidateSnap)
@@ -754,7 +730,7 @@ func (s *Server) validateDefinitionCandidate(def engine.Definition) (engine.Defi
 		return engine.Definition{}, "", err
 	}
 	specsByKey := make(map[string][]byte, len(refs)+1)
-	specsByKey[refStr] = canonSpec
+	specsByKey[refStr] = storedDef.Spec
 	for _, ref := range refs {
 		depSnap, err := s.store.Get(ref)
 		if err != nil {
@@ -762,21 +738,14 @@ func (s *Server) validateDefinitionCandidate(def engine.Definition) (engine.Defi
 		}
 		specsByKey[ref.String()] = depSnap.Definition.Spec
 	}
-	if err := engine.ValidateGraphConstraints(kind, refStr, canonSpec, specsByKey); err != nil {
+	if err := engine.ValidateGraphConstraints(kind, refStr, storedDef.Spec, specsByKey); err != nil {
+		return engine.Definition{}, "", err
+	}
+	if err := s.registry.ValidateGraphHooks(storedDef.Ref(), specsByKey); err != nil {
 		return engine.Definition{}, "", err
 	}
 
-	hash, err := engine.CanonicalHash(storedDef)
-	if err != nil {
-		return engine.Definition{}, "", &engine.Error{
-			Code:     engine.CodeDefInvalid,
-			Artifact: refStr,
-			Message:  "failed to compute snapshot hash",
-			Cause:    err,
-		}
-	}
-
-	return storedDef, hash, nil
+	return storedDef, candidateSnap.ContentHash, nil
 }
 
 func (s *Server) collectOverlays(keys []string, inline []engine.Overlay) ([]engine.Overlay, error) {
@@ -803,19 +772,6 @@ func (s *Server) collectOverlaysLocked(keys []string, inline []engine.Overlay) (
 	}
 	out = append(out, inline...)
 	return out, nil
-}
-
-func validateIDValue(val, fieldName, code, artifact, path string) error {
-	if strings.TrimSpace(val) == "" {
-		return &engine.Error{Code: code, Artifact: artifact, Path: path, Message: fmt.Sprintf("%s is required", fieldName)}
-	}
-	if strings.ContainsAny(val, " \t\r\n") {
-		return &engine.Error{Code: code, Artifact: artifact, Path: path, Message: fmt.Sprintf("%s %q must not contain whitespace", fieldName, val)}
-	}
-	if strings.ContainsAny(val, "/@") {
-		return &engine.Error{Code: code, Artifact: artifact, Path: path, Message: fmt.Sprintf("%s %q must not contain '/' or '@'", fieldName, val)}
-	}
-	return nil
 }
 
 func decodeStrictBody(w http.ResponseWriter, r *http.Request, target any) error {

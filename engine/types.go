@@ -23,6 +23,7 @@ const (
 // Supported overlay operations.
 const (
 	OpReplaceScalar        = "replace-scalar"
+	OpReplaceValue         = "replace-value"
 	OpMapEntryAddOrReplace = "map-entry-add-or-replace"
 	OpMapEntryReplace      = "map-entry-replace"
 	OpArrayEntryUpsert     = "array-entry-upsert"
@@ -50,6 +51,11 @@ const (
 // SpecValidator is a pure, deterministic Go validator invoked on a Definition's
 // canonicalized spec JSON. Non-*Error errors are wrapped as CodeConstraintViolation at "/spec".
 type SpecValidator func(artifact string, specJSON []byte) error
+
+// GraphValidator is a pure, deterministic Go validator invoked across all nodes of a
+// validated or resolved graph (effectiveSpecs maps canonical Reference strings to canonicalized spec JSON).
+// Non-*Error errors are wrapped as CodeConstraintViolation at "/spec".
+type GraphValidator func(root Reference, effectiveSpecs map[string][]byte) error
 
 // Metadata identifies an artifact, optionally pins the Kind schema version,
 // and carries optional cataloging labels and descriptive annotations.

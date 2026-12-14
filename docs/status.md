@@ -135,6 +135,11 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 - Added pure recursive tree expansion (`engine.Materialize` with `MaxDepth`, `IncludeKinds`, `ExcludeKinds`, `RefAnnotationKey`, and remapped RFC 6901 provenance) in `engine/materialize.go`.
 - Added reverse-dependency / blast-radius analysis (`engine.FindDependents` and `DefinitionStore.FindDependents`) in `engine/impact.go`.
 
+### 23. Core Ergonomics, CLI Surface, & Studio Integration
+- Added `OpReplaceValue` (`replace-value`) overlay operation in `engine/`, `KindRegistry.RegisterGraphValidator` cross-node Go validation hooks (`BuildGraph`, `ValidateGraphAll`, `Resolver.Resolve`), and generic typed helpers (`DecodeSnapshotSpec`, `DecodeSpec`, `MaterializeInto`) in `engine/decode.go`.
+- Added `orphyl version` (injected via `Makefile` / `release.yml` `-ldflags`), `orphyl materialize`, `orphyl impact`, and `orphyl bundle freeze` / `verify` CLI subcommands.
+- Wired `ParseAnyReference`, unversioned Definition authoring/upsert persistence, `POST /api/v1/materialize`, `GET /api/v1/impact`, and `POST /api/v1/bundle` into `studio/` and the embedded React Studio UI (`ResolveView.tsx`, `AuthorView.tsx`).
+
 ---
 
 ## Provisional v0 Decisions (Not Locked)

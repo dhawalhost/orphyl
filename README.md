@@ -21,8 +21,8 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 - **Pack-driven Kind registration** (`KindRegistry`): JSON Schema (Draft 2020-12) compilation, external `$ref` blocking, single/polymorphic reference rules (`target_kind`, `target_kinds`, `"*"`), override policies, opt-in per-Kind versioning (`"strict"` default vs. `"unversioned"`), metadata `labels`/`annotations`, and multi-version Kind coexistence.
 - **Definition snapshots & Release Bundles** (`DefinitionStore`, `FreezeBundle`): Strict `kind/id@version` immutable snapshots (or atomic in-place updates for `"unversioned"` leaf Kinds), canonical SHA-256 content hashes, required explicit Kind schema version pinning (`metadata.kindVersion`), and self-contained immutable `Bundle` snapshots (`VerifyBundle`, `Bundle.Reader`).
 - **Typed References, Graph Materialization, & Impact Analysis** (`BuildGraph`, `Materialize`, `FindDependents`): Exact/unversioned/polymorphic reference validation, cycle detection with cycle path reporting, deterministic topological order, recursive nested-tree expansion with remapped provenance (`Materialize`), and direct/transitive reverse impact lookups (`FindDependents`).
-- **Constrained Overlay Composition** (`Resolver`): Explicit scope-labeled overlays (`key=value` dimensions such as `tenant`, `environment`, `region`, `plan`; ordered per-target stacking), declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`, `array-entry-upsert`, `array-entry-replace` by `keyField`) with `min`/`max` bounds, opt-in `allowObjectValues`, and opt-in `allowRemove` (`{"$op": "remove"}`), atomic failure, and final schema + reference + constraint validation.
-- **Declarative Semantic Constraints, Multi-Error Reporting, & Go Validator Hooks** (`Kind.Spec.Constraints`, `RegisterValidator`, `ValidateDefinitionAll`, `ValidateGraphAll`): Domain-agnostic `sum-equals` (exact `big.Rat`), `unique-by`, `json-string`, intra-doc `member-of`, cross-definition `ref-member-of` rules (supporting `@keys` map-key sets), full multi-error collection (`ValidationErrors`), plus per-Kind pure Go and `expr` validator hooks.
+- **Constrained Overlay Composition** (`Resolver`): Explicit scope-labeled overlays (`key=value` dimensions such as `tenant`, `environment`, `region`, `plan`; ordered per-target stacking), declared override points (`replace-scalar`, `replace-value`, `map-entry-add-or-replace`, `map-entry-replace`, `array-entry-upsert`, `array-entry-replace` by `keyField`) with `min`/`max` bounds, opt-in `allowObjectValues`, and opt-in `allowRemove` (`{"$op": "remove"}`), atomic failure, and final schema + reference + constraint validation.
+- **Declarative Semantic Constraints, Multi-Error Reporting, & Go Validator Hooks** (`Kind.Spec.Constraints`, `RegisterValidator`, `RegisterGraphValidator`, `ValidateDefinitionAll`, `ValidateGraphAll`): Domain-agnostic `sum-equals` (exact `big.Rat`), `unique-by`, `json-string`, intra-doc `member-of`, cross-definition `ref-member-of` rules (supporting `@keys` map-key sets), full multi-error collection (`ValidationErrors`), plus per-Kind and cross-node Go (`RegisterGraphValidator`) and `expr` validator hooks, alongside generic `DecodeSpec` / `DecodeSnapshotSpec` / `MaterializeInto` helpers.
 - **DB-Ready Lazy Resolution & Version Binding** (`SnapshotReader`, `NewCachedReader`, `PinDefinitionReferences`, `BindOverlayTargets`): Read-only graph resolution directly over external stores (Postgres/Mongo) without preloading, paired with explicit host-boundary version pinning.
 - **Effective Provenance & Deterministic `diff`** (`BuildProvenance`, `DiffGraphs`): Canonical per-definition RFC 6901 JSON Pointer provenance inside `ResolvedDefinition.Provenance`, plus deterministic structural and provenance diffing across versions or tenant overlays.
 - **Explicit Version Migration** (`migrate/` + `orphyl migrate`): Declarative Kind version upgrades (`rename-field`, `set-default`, `remove-field`, `map-value`) generating new immutable snapshots, overlay compatibility checks, and downstream dependent impact lists without mutating existing graphs.
@@ -42,9 +42,30 @@ Orphyl makes complex application definitions reusable, connected, versioned, saf
 5. **External `$ref` Blocking:** Kind schemas must be self-contained; external network/filesystem `$ref` resolution is blocked (`SCHEMA_EXTERNAL_REF_BLOCKED`).
 6. **Explicit Ordered Overlays (Overlay v1):** Implicit overlay discovery and `latest` versions remain rejected; distinct overlays stack in explicit caller order, deletions require `allowRemove: true` + `{"$op": "remove"}` (raw `null` stays rejected), and arrays support keyed patching via `keyField`.
 
+## Install
+
+Download prebuilt cross-platform binaries (`linux`, `macOS`, `windows`) from [GitHub Releases](https://github.com/dhawalhost/orphyl/releases), or install via Go:
+
+```bash
+go install github.com/dhawalhost/orphyl/cmd/orphyl@v0.6.1
+```
+
 ## CLI Quickstart (`orphyl`)
 
 ```bash
+# Print build version
+go run ./cmd/orphyl version
+
+# Materialize nested JSON tree with remapped provenance
+go run ./cmd/orphyl materialize --pack ./packs/traffic_routing --root gateway_route/api_gateway@1.0.0 --ref-key '$ref'
+
+# Reverse dependency / blast-radius check
+go run ./cmd/orphyl impact --pack ./packs/traffic_routing --target backend_pool/api_pool@1.0.0
+
+# Freeze and verify an immutable release bundle
+go run ./cmd/orphyl bundle freeze --pack ./packs/traffic_routing --root gateway_route/api_gateway@1.0.0 --out /tmp/bundle.json
+go run ./cmd/orphyl bundle verify --file /tmp/bundle.json
+
 # Validate a pack (kinds, definitions, references, cycle-freedom)
 go run ./cmd/orphyl validate --pack ./packs/media
 

@@ -126,6 +126,9 @@ func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (Res
 			return ResolvedGraph{}, err
 		}
 	}
+	if err := r.registry.ValidateGraphHooks(root, effectiveSpecs); err != nil {
+		return ResolvedGraph{}, err
+	}
 
 	deps := make([]Reference, len(graph.Dependencies))
 	copy(deps, graph.Dependencies)

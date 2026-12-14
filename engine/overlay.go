@@ -401,6 +401,43 @@ func applyRule(
 		}
 		return nil
 
+	case OpReplaceValue:
+		isRm, err := isRemoveDirective(ovArtifact, specPath, val)
+		if err != nil {
+			return err
+		}
+		if isRm {
+			if !rule.AllowRemove {
+				return newError(CodeOverlayDeletionNotAllowed, ovArtifact, specPath, "field removal is not permitted by override rule (allowRemove is false)")
+			}
+			if _, exists := curParent[key]; !exists {
+				return newError(CodeOverlayPathNotAllowed, ovArtifact, specPath, "cannot remove missing field")
+			}
+			delete(curParent, key)
+			delete(pathOrigins, specPath)
+			return nil
+		}
+		_, curExists := curParent[key]
+		var origVal any
+		var origExists bool
+		if origParent != nil {
+			origVal, origExists = origParent[key]
+		}
+		if !curExists && !origExists {
+			return newError(CodeOverlayPathNotAllowed, ovArtifact, specPath, "replace-value cannot add a missing base field")
+		}
+		clonedVal, err := cloneDecodedValue(val)
+		if err != nil {
+			return wrapError(CodeOverlayInvalid, ovArtifact, specPath, "failed to clone replace-value payload", err)
+		}
+		curParent[key] = clonedVal
+		if origExists && DeepEqualJSON(origVal, clonedVal) {
+			delete(pathOrigins, specPath)
+		} else {
+			pathOrigins[specPath] = ov
+		}
+		return nil
+
 	case OpMapEntryAddOrReplace, OpMapEntryReplace:
 		if _, isArr := val.([]any); isArr {
 			return newError(CodeOverlayArrayNotAllowed, ovArtifact, specPath, fmt.Sprintf("%s requires a JSON object, got array", rule.Operation))
@@ -587,6 +624,14 @@ func applyRule(
 	default:
 		return newError(CodeOverlayUnsupportedOp, ovArtifact, specPath, fmt.Sprintf("unsupported override operation %q", rule.Operation))
 	}
+}
+
+func cloneDecodedValue(v any) (any, error) {
+	b, err := CanonicalMarshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return DecodeJSON(b)
 }
 
 func isScalar(v any) bool {

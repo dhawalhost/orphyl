@@ -735,3 +735,117 @@ func TestUIEvaluateEndpoint(t *testing.T) {
 		t.Fatalf("expected UI_INVALID on non-object input, got %d %s", badRec.Code, badRec.Body.String())
 	}
 }
+
+func TestStudioMaterializeImpactBundleAndUnversionedAuthoring(t *testing.T) {
+	reg := engine.NewKindRegistry()
+	for _, k := range []engine.Kind{
+		{
+			APIVersion: engine.APIVersionV1,
+			Kind:       engine.KindType,
+			Metadata:   engine.Metadata{ID: "field", Version: "1.0.0"},
+			Spec: engine.KindSpec{
+				Versioning: engine.VersioningUnversioned,
+				Schema:     json.RawMessage(`{"type":"object","required":["label"],"properties":{"label":{"type":"string"}}}`),
+			},
+		},
+		{
+			APIVersion: engine.APIVersionV1,
+			Kind:       engine.KindType,
+			Metadata:   engine.Metadata{ID: "model", Version: "1.0.0"},
+			Spec: engine.KindSpec{
+				Schema:     json.RawMessage(`{"type":"object","required":["field"],"properties":{"field":{"type":"object"}}}`),
+				References: []engine.ReferenceRule{{Path: "/field", TargetKind: "field", Required: true}},
+			},
+		},
+	} {
+		if err := reg.Register(k); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := engine.NewDefinitionStore(reg)
+	packDir := t.TempDir()
+	srv, err := studio.NewServer(reg, store, nil, nil, studio.Options{PackDir: packDir, Writable: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+
+	// Author unversioned leaf, then update it in place (--write enabled)
+	leaf1 := doJSON(t, h, http.MethodPost, "/api/v1/definitions", studio.DefinitionAuthorRequest{
+		Definition: engine.Definition{
+			APIVersion: engine.APIVersionV1,
+			Kind:       "field",
+			Metadata:   engine.Metadata{ID: "email", KindVersion: "1.0.0"},
+			Spec:       json.RawMessage(`{"label":"Email v1"}`),
+		},
+	})
+	if leaf1.Code != http.StatusCreated {
+		t.Fatalf("author unversioned v1 failed: %d %s", leaf1.Code, leaf1.Body.String())
+	}
+	leaf2 := doJSON(t, h, http.MethodPost, "/api/v1/definitions", studio.DefinitionAuthorRequest{
+		Definition: engine.Definition{
+			APIVersion: engine.APIVersionV1,
+			Kind:       "field",
+			Metadata:   engine.Metadata{ID: "email", KindVersion: "1.0.0"},
+			Spec:       json.RawMessage(`{"label":"Email v2"}`),
+		},
+	})
+	if leaf2.Code != http.StatusCreated {
+		t.Fatalf("in-place unversioned update failed: %d %s", leaf2.Code, leaf2.Body.String())
+	}
+
+	// Author strict root referencing unversioned leaf
+	rootRec := doJSON(t, h, http.MethodPost, "/api/v1/definitions", studio.DefinitionAuthorRequest{
+		Definition: engine.Definition{
+			APIVersion: engine.APIVersionV1,
+			Kind:       "model",
+			Metadata:   engine.Metadata{ID: "signup", Version: "1.0.0", KindVersion: "1.0.0"},
+			Spec:       json.RawMessage(`{"field":{"kind":"field","id":"email"}}`),
+		},
+	})
+	if rootRec.Code != http.StatusCreated {
+		t.Fatalf("author root failed: %d %s", rootRec.Code, rootRec.Body.String())
+	}
+
+	// Materialize
+	matRec := doJSON(t, h, http.MethodPost, "/api/v1/materialize", studio.MaterializeRequest{
+		Root:             "model/signup@1.0.0",
+		RefAnnotationKey: "$ref",
+	})
+	if matRec.Code != http.StatusOK {
+		t.Fatalf("materialize endpoint failed: %d %s", matRec.Code, matRec.Body.String())
+	}
+	var mat engine.MaterializedGraph
+	if err := json.Unmarshal(matRec.Body.Bytes(), &mat); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mat.Spec), "Email v2") || mat.Provenance["/spec/field/label"].Definition != "field/email" {
+		t.Fatalf("unexpected materialized response: spec=%s prov=%+v", mat.Spec, mat.Provenance)
+	}
+
+	// Impact
+	impRec := doJSON(t, h, http.MethodGet, "/api/v1/impact?target=field/email", nil)
+	if impRec.Code != http.StatusOK {
+		t.Fatalf("impact endpoint failed: %d %s", impRec.Code, impRec.Body.String())
+	}
+	var imp engine.ImpactReport
+	if err := json.Unmarshal(impRec.Body.Bytes(), &imp); err != nil {
+		t.Fatal(err)
+	}
+	if len(imp.Direct) != 1 || imp.Direct[0].Dependent.String() != "model/signup@1.0.0" {
+		t.Fatalf("unexpected impact report: %+v", imp)
+	}
+
+	// Bundle freeze
+	bndRec := doJSON(t, h, http.MethodPost, "/api/v1/bundle", studio.BundleFreezeRequest{Root: "model/signup@1.0.0"})
+	if bndRec.Code != http.StatusOK {
+		t.Fatalf("bundle endpoint failed: %d %s", bndRec.Code, bndRec.Body.String())
+	}
+	var bnd engine.Bundle
+	if err := json.Unmarshal(bndRec.Body.Bytes(), &bnd); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.VerifyBundle(bnd); err != nil {
+		t.Fatalf("studio frozen bundle failed VerifyBundle: %v", err)
+	}
+}

@@ -440,6 +440,101 @@ func TestCLIUnversionedPackAndDuplicateDetection(t *testing.T) {
 	}
 }
 
+func TestCLIVersionMaterializeImpactAndBundle(t *testing.T) {
+	// version / --version / -v
+	for _, flagName := range []string{"version", "--version", "-v"} {
+		code, stdout, stderr := runCLI(t, "", flagName)
+		if code != 0 || !strings.HasPrefix(stdout, "orphyl ") {
+			t.Fatalf("%s failed: code=%d stdout=%q stderr=%q", flagName, code, stdout, stderr)
+		}
+	}
+
+	// materialize
+	code, stdout, stderr := runCLI(
+		t,
+		"",
+		"materialize",
+		"--pack", "../../packs/traffic_routing",
+		"--root", "gateway_route/api_gateway@1.0.0",
+		"--max-depth", "2",
+		"--ref-key", "$ref",
+		"--tenant", "beta",
+		"--env", "prod",
+		"--overlay", "../../packs/traffic_routing/overlays/beta_canary.json",
+	)
+	if code != 0 {
+		t.Fatalf("materialize failed (code=%d): %s", code, stderr)
+	}
+	mat := decodeMap(t, stdout)
+	if _, ok := mat["spec"].(map[string]any); !ok || !strings.Contains(stdout, `"$ref"`) {
+		t.Fatalf("unexpected materialize output: %s", stdout)
+	}
+	if code, _, stderr := runCLI(t, "", "materialize", "--pack", "../../packs/traffic_routing"); code != 1 || !strings.Contains(stderr, "required") {
+		t.Fatalf("expected missing materialize flags error, got code=%d stderr=%q", code, stderr)
+	}
+
+	// impact
+	code, stdout, stderr = runCLI(t, "", "impact", "--pack", "../../packs/traffic_routing", "--target", "backend_pool/api_pool@1.0.0")
+	if code != 0 {
+		t.Fatalf("impact failed (code=%d): %s", code, stderr)
+	}
+	imp := decodeMap(t, stdout)
+	direct, ok := imp["direct"].([]any)
+	if !ok || len(direct) == 0 {
+		t.Fatalf("expected non-empty direct dependents in impact output: %v", imp)
+	}
+	if code, _, stderr := runCLI(t, "", "impact", "--pack", "../../packs/traffic_routing"); code != 1 || !strings.Contains(stderr, "required") {
+		t.Fatalf("expected missing impact flags error, got code=%d stderr=%q", code, stderr)
+	}
+
+	// bundle freeze (stdout)
+	code, stdout, stderr = runCLI(t, "", "bundle", "freeze", "--pack", "../../packs/traffic_routing", "--root", "gateway_route/api_gateway@1.0.0")
+	if code != 0 {
+		t.Fatalf("bundle freeze stdout failed (code=%d): %s", code, stderr)
+	}
+	bnd := decodeMap(t, stdout)
+	if bnd["kind"] != engine.BundleType || bnd["contentHash"] == "" {
+		t.Fatalf("unexpected bundle freeze output: %v", bnd)
+	}
+
+	// bundle freeze --out + bundle verify
+	bundlePath := filepath.Join(t.TempDir(), "release_bundle.json")
+	code, stdout, stderr = runCLI(t, "", "bundle", "freeze", "--pack", "../../packs/traffic_routing", "--root", "gateway_route/api_gateway@1.0.0", "--out", bundlePath)
+	if code != 0 {
+		t.Fatalf("bundle freeze --out failed (code=%d): %s", code, stderr)
+	}
+	frozenSummary := decodeMap(t, stdout)
+	if frozenSummary["status"] != "frozen" || frozenSummary["out"] != bundlePath {
+		t.Fatalf("unexpected freeze summary: %v", frozenSummary)
+	}
+
+	code, stdout, stderr = runCLI(t, "", "bundle", "verify", "--file", bundlePath)
+	if code != 0 {
+		t.Fatalf("bundle verify failed (code=%d): %s", code, stderr)
+	}
+	verRes := decodeMap(t, stdout)
+	if verRes["status"] != "valid" || int(verRes["snapshotsCount"].(float64)) == 0 {
+		t.Fatalf("unexpected verify summary: %v", verRes)
+	}
+
+	// Tampered bundle fails verify
+	rawBundle, err := os.ReadFile(bundlePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := strings.Replace(string(rawBundle), frozenSummary["contentHash"].(string), "0000000000000000", 1)
+	tamperedPath := filepath.Join(t.TempDir(), "tampered.json")
+	if err := os.WriteFile(tamperedPath, []byte(tampered), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _ := runCLI(t, "", "bundle", "verify", "--file", tamperedPath); code != 1 {
+		t.Fatalf("expected bundle verify failure on tampered bundle, got code=%d", code)
+	}
+	if code, _, _ := runCLI(t, "", "bundle"); code != 1 {
+		t.Fatalf("expected bundle error without subcommand, got code=%d", code)
+	}
+}
+
 func TestBuildScopeEdgeCases(t *testing.T) {
 	scope, err := buildScope([]string{" region =eu", "plan=pro"}, "acme", "prod")
 	if err != nil {

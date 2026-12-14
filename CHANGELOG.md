@@ -4,6 +4,12 @@ All notable changes to Orphyl are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to `v0.x` semantic versioning while in Public Preview / Beta prior to the `v1.0.0` API lock.
 
+## [0.6.1] - 2026-12-14
+
+- Added `OpReplaceValue` (`replace-value`) overlay operation for declared scalar/array/object field replacement, `KindRegistry.RegisterGraphValidator` cross-node Go validation hooks, and generic typed Go helpers (`DecodeSnapshotSpec`, `DecodeSpec`, `MaterializeInto`).
+- Added `orphyl version` (with build `-ldflags` injection in `Makefile` and `.github/workflows/release.yml`), `orphyl materialize`, `orphyl impact`, and `orphyl bundle freeze` / `verify` CLI commands.
+- Wired unversioned Definition authoring/persistence, `POST /api/v1/materialize`, `GET /api/v1/impact`, and `POST /api/v1/bundle` into Orphyl Studio API and Web UI.
+
 ## [0.6.0] - 2026-12-14
 
 - Added opt-in per-Kind versioning (`Kind.Spec.Versioning`: `"strict"` default vs. `"unversioned"`) allowing leaf Definitions to omit `metadata.version` and update atomically in place without cascading version bumps across parent models.

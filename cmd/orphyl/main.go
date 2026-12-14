@@ -37,6 +37,8 @@ func (m *multiFlag) Set(val string) error {
 	return nil
 }
 
+var buildVersion = "dev"
+
 type cliApp struct {
 	stdin  io.Reader
 	stdout io.Writer
@@ -69,6 +71,12 @@ func (a *cliApp) run(args []string) int {
 		err = a.runGraph(rest)
 	case "resolve":
 		err = a.runResolve(rest)
+	case "materialize":
+		err = a.runMaterialize(rest)
+	case "impact":
+		err = a.runImpact(rest)
+	case "bundle":
+		err = a.runBundle(rest)
 	case "diff":
 		err = a.runDiff(rest)
 	case "migrate":
@@ -85,6 +93,9 @@ func (a *cliApp) run(args []string) int {
 		err = a.runUI(rest)
 	case "studio":
 		err = a.runStudio(rest)
+	case "version", "--version", "-v":
+		fmt.Fprintf(a.stdout, "orphyl %s\n", buildVersion)
+		return 0
 	case "-h", "--help", "help":
 		a.printUsage()
 		return 0
@@ -104,17 +115,21 @@ func (a *cliApp) printUsage() {
 	fmt.Fprintln(a.stderr, `Usage: orphyl <command> [flags]
 
 Commands:
-  validate  --pack <dir>
-  graph     --pack <dir> --root <kind>/<id>@<version>
-  resolve   --pack <dir> --root <kind>/<id>@<version> [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
-  diff      --pack <dir> --root <kind>/<id>@<version> [--after-root <ref>] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
-  migrate   --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]
-  evaluate  --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
-  transform --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
-  render    --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
-  run       --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--dry-run] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
-  ui        --pack <dir> --root <kind>/<id>@<version> (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
-  studio    --pack <dir> [--addr <host:port>] [--write]`)
+  validate    --pack <dir>
+  graph       --pack <dir> --root <kind>/<id>[@<version>]
+  resolve     --pack <dir> --root <kind>/<id>[@<version>] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  materialize --pack <dir> --root <kind>/<id>[@<version>] [--max-depth <n>] [--include-kind <k>]... [--exclude-kind <k>]... [--ref-key <key>] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  impact      --pack <dir> --target <kind>/<id>[@<version>]
+  bundle      freeze --pack <dir> --root <kind>/<id>[@<version>] [--out <file>] | verify --file <file>
+  diff        --pack <dir> --root <kind>/<id>[@<version>] [--after-root <ref>] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  migrate     --pack <dir> --migration <file> --target <kind>/<id>@<version> --new-version <v> [--overlay <file>]... [--overlay-version <v>] [--out-dir <dir>]
+  evaluate    --pack <dir> --root <kind>/<id>[@<version>] (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  transform   --pack <dir> --root <kind>/<id>[@<version>] (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  render      --pack <dir> --root <kind>/<id>[@<version>] (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  run         --pack <dir> --root <kind>/<id>[@<version>] (--input <file|-> | --validate-only) [--dry-run] [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  ui          --pack <dir> --root <kind>/<id>[@<version>] (--input <file|-> | --validate-only) [--scope <k=v>]... [--tenant <t>] [--env <e>] [--overlay <file>]...
+  studio      --pack <dir> [--addr <host:port>] [--write]
+  version     Print CLI build version`)
 }
 
 func (a *cliApp) runValidate(args []string) error {
@@ -245,6 +260,171 @@ func (a *cliApp) runResolve(args []string) error {
 		return err
 	}
 	return a.writeJSON(resolved)
+}
+
+func (a *cliApp) runMaterialize(args []string) error {
+	fs := flag.NewFlagSet("materialize", flag.ContinueOnError)
+	fs.SetOutput(a.stderr)
+	packDir := fs.String("pack", "", "path to pack directory")
+	rootStr := fs.String("root", "", "root reference (<kind>/<id>[@<version>])")
+	maxDepth := fs.Int("max-depth", 0, "maximum expansion depth (<=0 expands full graph)")
+	refKey := fs.String("ref-key", "", "optional key name to annotate expanded objects with their canonical reference")
+	tenant := fs.String("tenant", "", "shorthand for --scope tenant=<t>")
+	env := fs.String("env", "", "shorthand for --scope environment=<e>")
+	var includeKinds multiFlag
+	fs.Var(&includeKinds, "include-kind", "kind ID to expand (repeatable; empty expands all)")
+	var excludeKinds multiFlag
+	fs.Var(&excludeKinds, "exclude-kind", "kind ID to leave unexpanded (repeatable)")
+	var scopePairs multiFlag
+	fs.Var(&scopePairs, "scope", "scope label key=value (repeatable)")
+	var overlayPaths multiFlag
+	fs.Var(&overlayPaths, "overlay", "explicit overlay JSON file (repeatable)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *packDir == "" || *rootStr == "" {
+		return fmt.Errorf("--pack and --root are required")
+	}
+
+	scope, err := buildScope(scopePairs, *tenant, *env)
+	if err != nil {
+		return err
+	}
+	root, err := engine.ParseAnyReference(*rootStr)
+	if err != nil {
+		return err
+	}
+	lp, err := pack.LoadDir(*packDir)
+	if err != nil {
+		return err
+	}
+	overlays, err := loadOverlays(overlayPaths)
+	if err != nil {
+		return err
+	}
+
+	resolved, err := engine.NewResolver(lp.Registry, lp.Store).Resolve(root, scope, overlays)
+	if err != nil {
+		return err
+	}
+	mat, err := engine.Materialize(lp.Registry, resolved, engine.MaterializeOptions{
+		MaxDepth:         *maxDepth,
+		IncludeKinds:     includeKinds,
+		ExcludeKinds:     excludeKinds,
+		RefAnnotationKey: *refKey,
+	})
+	if err != nil {
+		return err
+	}
+	return a.writeJSON(mat)
+}
+
+func (a *cliApp) runImpact(args []string) error {
+	fs := flag.NewFlagSet("impact", flag.ContinueOnError)
+	fs.SetOutput(a.stderr)
+	packDir := fs.String("pack", "", "path to pack directory")
+	targetStr := fs.String("target", "", "target reference (<kind>/<id>[@<version>])")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *packDir == "" || *targetStr == "" {
+		return fmt.Errorf("--pack and --target are required")
+	}
+
+	target, err := engine.ParseAnyReference(*targetStr)
+	if err != nil {
+		return err
+	}
+	lp, err := pack.LoadDir(*packDir)
+	if err != nil {
+		return err
+	}
+	report, err := lp.Store.FindDependents(target)
+	if err != nil {
+		return err
+	}
+	return a.writeJSON(report)
+}
+
+func (a *cliApp) runBundle(args []string) error {
+	if len(args) < 1 {
+		return fmt.Errorf("bundle subcommand is required: freeze or verify")
+	}
+	sub := args[0]
+	rest := args[1:]
+	switch sub {
+	case "freeze":
+		fs := flag.NewFlagSet("bundle freeze", flag.ContinueOnError)
+		fs.SetOutput(a.stderr)
+		packDir := fs.String("pack", "", "path to pack directory")
+		rootStr := fs.String("root", "", "root reference (<kind>/<id>[@<version>])")
+		outPath := fs.String("out", "", "optional output file path for frozen bundle JSON")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if *packDir == "" || *rootStr == "" {
+			return fmt.Errorf("--pack and --root are required")
+		}
+		root, err := engine.ParseAnyReference(*rootStr)
+		if err != nil {
+			return err
+		}
+		lp, err := pack.LoadDir(*packDir)
+		if err != nil {
+			return err
+		}
+		bundle, err := engine.FreezeBundle(lp.Store, lp.Registry, root)
+		if err != nil {
+			return err
+		}
+		if *outPath != "" {
+			b, err := json.MarshalIndent(bundle, "", "  ")
+			if err != nil {
+				return err
+			}
+			if err := os.WriteFile(*outPath, append(b, '\n'), 0o644); err != nil {
+				return fmt.Errorf("write bundle file: %w", err)
+			}
+			return a.writeJSON(map[string]any{
+				"status":      "frozen",
+				"root":        bundle.Root.String(),
+				"contentHash": bundle.ContentHash,
+				"out":         *outPath,
+			})
+		}
+		return a.writeJSON(bundle)
+
+	case "verify":
+		fs := flag.NewFlagSet("bundle verify", flag.ContinueOnError)
+		fs.SetOutput(a.stderr)
+		filePath := fs.String("file", "", "path to frozen bundle JSON file")
+		if err := fs.Parse(rest); err != nil {
+			return err
+		}
+		if *filePath == "" {
+			return fmt.Errorf("--file is required")
+		}
+		raw, err := os.ReadFile(*filePath)
+		if err != nil {
+			return fmt.Errorf("read bundle file: %w", err)
+		}
+		var bundle engine.Bundle
+		if err := json.Unmarshal(raw, &bundle); err != nil {
+			return fmt.Errorf("decode bundle JSON: %w", err)
+		}
+		if err := engine.VerifyBundle(bundle); err != nil {
+			return err
+		}
+		return a.writeJSON(map[string]any{
+			"status":         "valid",
+			"root":           bundle.Root.String(),
+			"contentHash":    bundle.ContentHash,
+			"snapshotsCount": len(bundle.Snapshots),
+		})
+
+	default:
+		return fmt.Errorf("unknown bundle subcommand %q; expected freeze or verify", sub)
+	}
 }
 
 func (a *cliApp) runDiff(args []string) error {

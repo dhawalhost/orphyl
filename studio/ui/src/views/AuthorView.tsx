@@ -47,6 +47,7 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
   const selectedKind: Kind | undefined = workspace.kinds.find(
     (k) => `${k.metadata.id}@${k.metadata.version}` === kindKey,
   );
+  const isUnversioned = selectedKind?.spec.versioning === "unversioned";
 
   function resetSpecToKind(k: Kind | undefined) {
     if (!k) return;
@@ -92,7 +93,7 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
     kind: selectedKind?.metadata.id ?? "",
     metadata: {
       id: defID.trim(),
-      version: version.trim(),
+      ...(isUnversioned ? {} : { version: version.trim() }),
       kindVersion: selectedKind?.metadata.version ?? "",
     },
     spec,
@@ -170,14 +171,18 @@ export function AuthorView({ workspace, onWorkspaceChanged }: AuthorViewProps) {
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="author-version">Snapshot Version</Label>
+            <div className="flex items-center justify-between gap-2">
+              <Label htmlFor="author-version">Snapshot Version</Label>
+              {isUnversioned && <Badge variant="mono">unversioned</Badge>}
+            </div>
             <Input
               id="author-version"
               name="authorVersion"
               type="text"
-              value={version}
+              value={isUnversioned ? "" : version}
               onChange={(e) => setVersion(e.target.value)}
-              placeholder="e.g. 1.0.0"
+              placeholder={isUnversioned ? "omitted (in-place updates)" : "e.g. 1.0.0"}
+              disabled={isUnversioned}
               className="font-mono"
             />
           </div>

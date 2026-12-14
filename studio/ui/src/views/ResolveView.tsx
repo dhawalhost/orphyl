@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Play } from "lucide-react";
+import { Layers, PackageCheck, Play } from "lucide-react";
 import { DagGraph } from "@/components/DagGraph";
 import { ErrorBanner } from "@/components/ErrorBanner";
 import { JsonCodeBox } from "@/components/JsonCodeBox";
@@ -11,13 +11,21 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, downloadJsonFile } from "@/lib/api";
 import type {
+  Bundle,
   GraphResponse,
+  ImpactReport,
+  MaterializedGraph,
+  Reference,
   ResolveResponse,
   Scope,
   WorkspaceResponse,
 } from "@/types/api";
+
+function formatRef(r: Reference): string {
+  return r.version ? `${r.kind}/${r.id}@${r.version}` : `${r.kind}/${r.id}`;
+}
 
 interface ResolveViewProps {
   workspace: WorkspaceResponse;
@@ -31,9 +39,13 @@ export function ResolveView({ workspace }: ResolveViewProps) {
   const [selectedOverlays, setSelectedOverlays] = useState<string[]>([]);
   const [graph, setGraph] = useState<GraphResponse | null>(null);
   const [resolveRes, setResolveRes] = useState<ResolveResponse | null>(null);
+  const [materialized, setMaterialized] = useState<MaterializedGraph | null>(null);
+  const [showMaterialized, setShowMaterialized] = useState(false);
+  const [impact, setImpact] = useState<ImpactReport | null>(null);
   const [selectedNode, setSelectedNode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [freezing, setFreezing] = useState(false);
 
   useEffect(() => {
     if (!root && workspace.definitions.length > 0) {
@@ -63,6 +75,17 @@ export function ResolveView({ workspace }: ResolveViewProps) {
       ]);
       setGraph(gData);
       setResolveRes(rData);
+      if (showMaterialized) {
+        const mData = await apiRequest<MaterializedGraph>("/api/v1/materialize", {
+          method: "POST",
+          body: JSON.stringify({
+            root: targetRoot,
+            scope,
+            overlayKeys: selectedOverlays,
+          }),
+        });
+        setMaterialized(mData);
+      }
       const keys = Object.keys(rData.resolved.definitions ?? {}).sort();
       setSelectedNode((prev) => (prev && keys.includes(prev) ? prev : targetRoot));
     } catch (err) {
@@ -71,6 +94,65 @@ export function ResolveView({ workspace }: ResolveViewProps) {
       setLoading(false);
     }
   }
+
+  async function toggleMaterialized() {
+    const next = !showMaterialized;
+    setShowMaterialized(next);
+    if (next && root) {
+      setError("");
+      try {
+        const mData = await apiRequest<MaterializedGraph>("/api/v1/materialize", {
+          method: "POST",
+          body: JSON.stringify({
+            root,
+            scope,
+            overlayKeys: selectedOverlays,
+          }),
+        });
+        setMaterialized(mData);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    }
+  }
+
+  async function handleFreezeBundle() {
+    if (!root) return;
+    setError("");
+    setFreezing(true);
+    try {
+      const bundle = await apiRequest<Bundle>("/api/v1/bundle", {
+        method: "POST",
+        body: JSON.stringify({ root }),
+      });
+      const safeName = root.replace(/[/@]/g, "_");
+      downloadJsonFile(`${safeName}_bundle.json`, JSON.stringify(bundle, null, 2));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setFreezing(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!selectedNode) {
+      setImpact(null);
+      return;
+    }
+    let cancelled = false;
+    void apiRequest<ImpactReport>(
+      `/api/v1/impact?target=${encodeURIComponent(selectedNode)}`,
+    )
+      .then((res) => {
+        if (!cancelled) setImpact(res);
+      })
+      .catch(() => {
+        if (!cancelled) setImpact(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedNode]);
 
   useEffect(() => {
     if (root) {
@@ -136,15 +218,34 @@ export function ResolveView({ workspace }: ResolveViewProps) {
 
           <ScopeEditor scope={scope} onChange={setScope} defaultKey="tenant" />
 
-          <Button
-            type="button"
-            onClick={() => void runResolve()}
-            disabled={loading}
-            className="lg:mt-5"
-          >
-            <Play className="h-3.5 w-3.5" />
-            {loading ? "Resolving..." : "Resolve Graph"}
-          </Button>
+          <div className="flex flex-wrap gap-2 lg:mt-5">
+            <Button
+              type="button"
+              onClick={() => void runResolve()}
+              disabled={loading}
+            >
+              <Play className="h-3.5 w-3.5" />
+              {loading ? "Resolving..." : "Resolve Graph"}
+            </Button>
+            <Button
+              type="button"
+              variant={showMaterialized ? "secondary" : "outline"}
+              onClick={() => void toggleMaterialized()}
+              disabled={!root}
+            >
+              <Layers className="h-3.5 w-3.5" />
+              {showMaterialized ? "Hide Materialized" : "Materialize Tree"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleFreezeBundle()}
+              disabled={!root || freezing}
+            >
+              <PackageCheck className="h-3.5 w-3.5" />
+              {freezing ? "Freezing..." : "Freeze Bundle"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -164,7 +265,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
           ) : (
             <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
               {workspace.overlays.map((o, idx) => {
-                const targetStr = `${o.target.kind}/${o.target.id}@${o.target.version}`;
+                const targetStr = formatRef(o.target);
                 const scopeSummary = formatScope(o.scope);
                 const orderIdx = selectedOverlays.indexOf(o.key);
                 return (
@@ -247,7 +348,7 @@ export function ResolveView({ workspace }: ResolveViewProps) {
               <JsonCodeBox
                 title="Effective Definition Spec"
                 value={activeNode.definition.spec}
-                downloadName={`${activeNode.definition.metadata.id}_v${activeNode.definition.metadata.version}_resolved.json`}
+                downloadName={`${activeNode.definition.metadata.id}${activeNode.definition.metadata.version ? `_v${activeNode.definition.metadata.version}` : ""}_resolved.json`}
               />
             ) : (
               <div className="text-xs text-muted-foreground">No node selected.</div>
@@ -292,6 +393,75 @@ export function ResolveView({ workspace }: ResolveViewProps) {
           </div>
         </Card>
       </div>
+
+      {showMaterialized && materialized && (
+        <Card>
+          <CardHeader className="items-center">
+            <div>
+              <CardTitle>Materialized Spec Tree</CardTitle>
+              <CardDescription>
+                Recursively expanded references with remapped RFC 6901 provenance
+              </CardDescription>
+            </div>
+            <Badge variant="mono">
+              {Object.keys(materialized.provenance ?? {}).length} leaf path(s)
+            </Badge>
+          </CardHeader>
+          <CardContent>
+            <JsonCodeBox
+              title="Materialized JSON"
+              value={materialized.spec}
+              downloadName={`${root.replace(/[/@]/g, "_")}_materialized.json`}
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {selectedNode && impact && (
+        <Card className="overflow-hidden">
+          <CardHeader className="items-center">
+            <div>
+              <CardTitle>Impact / Used By</CardTitle>
+              <CardDescription>
+                Definitions in the workspace referencing{" "}
+                <span className="font-mono">{selectedNode}</span>
+              </CardDescription>
+            </div>
+            <Badge variant="mono">
+              {(impact.direct ?? []).length} direct • {(impact.transitive ?? []).length} transitive
+            </Badge>
+          </CardHeader>
+          {(impact.direct ?? []).length === 0 ? (
+            <CardContent>
+              <p className="text-xs text-muted-foreground">
+                No other definitions in this workspace reference {selectedNode}.
+              </p>
+            </CardContent>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Dependent</TableHead>
+                  <TableHead>Reference Path</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {(impact.direct ?? []).map((edge) => {
+                  const depStr = formatRef(edge.dependent);
+                  return (
+                    <TableRow key={`${depStr}:${edge.path}`}>
+                      <TableCell className="font-mono">{depStr}</TableCell>
+                      <TableCell className="font-mono text-muted-foreground">
+                        {edge.path}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </Card>
+      )}
 
       <Card className="overflow-hidden">
         <CardHeader className="items-center">

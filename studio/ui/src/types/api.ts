@@ -1,25 +1,29 @@
 export interface Metadata {
   id: string;
-  version: string;
+  version?: string;
   kindVersion?: string;
+  labels?: Record<string, string>;
+  annotations?: Record<string, string>;
 }
 
 export interface Reference {
   kind: string;
   id: string;
-  version: string;
+  version?: string;
 }
 
 export type Scope = Record<string, string>;
 
 export interface ReferenceRule {
   path: string;
-  target_kind: string;
+  target_kind?: string;
+  target_kinds?: string[];
   required?: boolean;
 }
 
 export type OverrideOperation =
   | "replace-scalar"
+  | "replace-value"
   | "map-entry-add-or-replace"
   | "map-entry-replace"
   | "array-entry-upsert"
@@ -59,6 +63,7 @@ export interface JSONSchema {
 }
 
 export interface KindSpec {
+  versioning?: "strict" | "unversioned";
   schema: JSONSchema;
   references: ReferenceRule[];
   overrides: OverrideRule[];
@@ -207,6 +212,39 @@ export interface GraphResponse {
 export interface ResolveResponse {
   resolved: ResolvedGraph;
   diff: GraphDiff;
+}
+
+export interface MaterializedGraph {
+  root: Reference;
+  spec: Record<string, unknown>;
+  provenance: Record<string, Provenance>;
+}
+
+export interface DependentEdge {
+  dependent: Reference;
+  target: Reference;
+  path: string;
+}
+
+export interface ImpactReport {
+  target: Reference;
+  direct?: DependentEdge[];
+  transitive?: Reference[];
+}
+
+export interface Snapshot {
+  definition: Definition;
+  kindVersion: string;
+  contentHash: string;
+}
+
+export interface Bundle {
+  apiVersion: string;
+  kind: "Bundle";
+  root: Reference;
+  snapshots: Record<string, Snapshot>;
+  dependencies?: Reference[];
+  contentHash: string;
 }
 
 export interface DefinitionAuthorResponse {

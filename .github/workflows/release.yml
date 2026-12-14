@@ -71,7 +71,7 @@ jobs:
               BIN="orphyl.exe"
             fi
             CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
-              go build -trimpath -ldflags="-s -w" -o "$STAGE/$BIN" ./cmd/orphyl
+              go build -trimpath -ldflags="-s -w -X main.buildVersion=${TAG}" -o "$STAGE/$BIN" ./cmd/orphyl
             cp README.md LICENSE "$STAGE/"
             if [ "$GOOS" = "windows" ]; then
               (cd "$STAGE" && zip -q -r "$GITHUB_WORKSPACE/dist/orphyl_${TAG}_${GOOS}_${GOARCH}.zip" .)

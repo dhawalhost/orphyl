@@ -93,6 +93,40 @@ func writeImmutableJSON(baseDir, subdir, id, version string, payload any) (strin
 	return fullPath, nil
 }
 
+func writeUpsertJSON(baseDir, subdir, kindID, id string, payload any) (string, error) {
+	if strings.TrimSpace(baseDir) == "" {
+		return "", &engine.Error{
+			Code:    "STUDIO_WRITE_ERROR",
+			Message: "cannot persist to disk: pack directory is not configured",
+		}
+	}
+	if err := validateFilenamePart(kindID, "kind"); err != nil {
+		return "", err
+	}
+	if err := validateFilenamePart(id, "id"); err != nil {
+		return "", err
+	}
+
+	targetDir := filepath.Join(baseDir, subdir)
+	if err := os.MkdirAll(targetDir, 0o755); err != nil {
+		return "", fmt.Errorf("create directory %s: %w", targetDir, err)
+	}
+
+	filename := fmt.Sprintf("%s_%s.json", kindID, id)
+	fullPath := filepath.Join(targetDir, filename)
+
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return "", fmt.Errorf("marshal %s: %w", fullPath, err)
+	}
+	data = append(data, '\n')
+
+	if err := os.WriteFile(fullPath, data, 0o644); err != nil {
+		return "", fmt.Errorf("write file %s: %w", fullPath, err)
+	}
+	return fullPath, nil
+}
+
 func validateFilenamePart(val, label string) error {
 	if strings.TrimSpace(val) == "" {
 		return &engine.Error{Code: engine.CodeDefInvalid, Message: fmt.Sprintf("%s cannot be empty", label)}
