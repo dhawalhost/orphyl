@@ -57,7 +57,7 @@ func NewCachedReader(base SnapshotReader) SnapshotReader {
 }
 
 func (c *cachedSnapshotReader) Get(ref Reference) (Snapshot, error) {
-	if err := ref.Validate(ref.String(), ""); err != nil {
+	if err := ref.ValidateAny(ref.String(), ""); err != nil {
 		return Snapshot{}, err
 	}
 	key := ref.String()
@@ -121,7 +121,7 @@ func NewDefinitionStore(registry *KindRegistry) *DefinitionStore {
 // constraints, and custom Go SpecValidators), canonicalizes its spec, and builds an
 // immutable Snapshot without requiring an in-memory DefinitionStore.
 func ValidateDefinition(registry *KindRegistry, def Definition) (Snapshot, error) {
-	if err := validateDefinitionEnvelope(def); err != nil {
+	if err := validateDefinitionEnvelope(registry, def); err != nil {
 		return Snapshot{}, err
 	}
 	return validateDefinitionBody(registry, def)
@@ -131,7 +131,7 @@ func ValidateDefinition(registry *KindRegistry, def Definition) (Snapshot, error
 // local constraints, and all registered SpecValidators) and collects every violation
 // instead of failing fast on the first error.
 func ValidateDefinitionAll(registry *KindRegistry, def Definition) (Snapshot, []*Error) {
-	if err := validateDefinitionEnvelope(def); err != nil {
+	if err := validateDefinitionEnvelope(registry, def); err != nil {
 		return Snapshot{}, asEngineErrors(err, CodeDefInvalid, def.Ref().String(), "")
 	}
 	key := def.Ref().String()
@@ -164,7 +164,7 @@ func ValidateDefinitionAll(registry *KindRegistry, def Definition) (Snapshot, []
 	storedDef := Definition{
 		APIVersion: def.APIVersion,
 		Kind:       def.Kind,
-		Metadata:   def.Metadata,
+		Metadata:   cloneMetadata(def.Metadata),
 		Spec:       canonSpec,
 	}
 	hash, err := CanonicalHash(storedDef)
@@ -178,18 +178,27 @@ func ValidateDefinitionAll(registry *KindRegistry, def Definition) (Snapshot, []
 	}, nil
 }
 
-func validateDefinitionEnvelope(def Definition) error {
+func validateDefinitionEnvelope(registry *KindRegistry, def Definition) error {
 	if def.APIVersion != APIVersionV1 {
 		return newError(CodeDefInvalid, def.Ref().String(), "/apiVersion", fmt.Sprintf("unsupported apiVersion %q; expected %q", def.APIVersion, APIVersionV1))
 	}
 	if err := validateIdentifier(def.Kind, "definition kind", CodeDefInvalid, def.Ref().String(), "/kind"); err != nil {
 		return err
 	}
-	if def.Kind == KindType || def.Kind == OverlayType {
+	if def.Kind == KindType || def.Kind == OverlayType || def.Kind == BundleType {
 		return newError(CodeDefInvalid, def.Ref().String(), "/kind", fmt.Sprintf("%q is a meta-kind, not a definition kind", def.Kind))
 	}
 	if err := validateIdentifier(def.Metadata.ID, "definition metadata.id", CodeDefInvalid, def.Ref().String(), "/metadata/id"); err != nil {
 		return err
+	}
+	if err := validateMetadataMaps(CodeDefInvalid, def.Ref().String(), def.Metadata); err != nil {
+		return err
+	}
+	if registry != nil && registry.IsUnversionedKind(def.Kind) {
+		if def.Metadata.Version != "" {
+			return newError(CodeDefInvalid, def.Ref().String(), "/metadata/version", fmt.Sprintf("unversioned kind %q definitions must omit metadata.version", def.Kind))
+		}
+		return nil
 	}
 	if err := validateIdentifier(def.Metadata.Version, "definition metadata.version", CodeDefInvalid, def.Ref().String(), "/metadata/version"); err != nil {
 		return err
@@ -231,7 +240,7 @@ func validateDefinitionBody(registry *KindRegistry, def Definition) (Snapshot, e
 	storedDef := Definition{
 		APIVersion: def.APIVersion,
 		Kind:       def.Kind,
-		Metadata:   def.Metadata,
+		Metadata:   cloneMetadata(def.Metadata),
 		Spec:       canonSpec,
 	}
 
@@ -247,18 +256,23 @@ func validateDefinitionBody(registry *KindRegistry, def Definition) (Snapshot, e
 	}, nil
 }
 
-// Put validates and stores an immutable Definition snapshot.
+// Put validates and stores a Definition snapshot.
+// For strict kinds, snapshots are immutable and duplicate writes fail with CodeDefAlreadyExists.
+// For unversioned kinds (Kind.Spec.Versioning == "unversioned"), valid updates atomically replace the stored snapshot in place.
 func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
-	if err := validateDefinitionEnvelope(def); err != nil {
+	if err := validateDefinitionEnvelope(s.registry, def); err != nil {
 		return Snapshot{}, err
 	}
 
+	unversioned := s.registry != nil && s.registry.IsUnversionedKind(def.Kind)
 	key := def.Ref().String()
-	s.mu.RLock()
-	_, exists := s.snapshots[key]
-	s.mu.RUnlock()
-	if exists {
-		return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
+	if !unversioned {
+		s.mu.RLock()
+		_, exists := s.snapshots[key]
+		s.mu.RUnlock()
+		if exists {
+			return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
+		}
 	}
 
 	snap, err := validateDefinitionBody(s.registry, def)
@@ -268,8 +282,10 @@ func (s *DefinitionStore) Put(def Definition) (Snapshot, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, exists := s.snapshots[key]; exists {
-		return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
+	if !unversioned {
+		if _, exists := s.snapshots[key]; exists {
+			return Snapshot{}, newError(CodeDefAlreadyExists, key, "", fmt.Sprintf("snapshot %s already exists and is immutable", key))
+		}
 	}
 	s.snapshots[key] = snap
 	return cloneSnapshot(snap), nil
@@ -301,9 +317,9 @@ func resolveKindVersion(registry *KindRegistry, def Definition) (Kind, *Compiled
 	return kind, compiled, nil
 }
 
-// Get retrieves an immutable snapshot clone by exact Reference.
+// Get retrieves a snapshot clone by Reference (strict or unversioned).
 func (s *DefinitionStore) Get(ref Reference) (Snapshot, error) {
-	if err := ref.Validate(ref.String(), ""); err != nil {
+	if err := ref.ValidateAny(ref.String(), ""); err != nil {
 		return Snapshot{}, err
 	}
 	s.mu.RLock()
@@ -348,8 +364,14 @@ func (s *DefinitionStore) All() []Snapshot {
 	return s.List("")
 }
 
+// FindDependents returns all direct and transitive Definitions in s that reference target.
+func (s *DefinitionStore) FindDependents(target Reference) (ImpactReport, error) {
+	return FindDependents(s.All(), s.registry, target)
+}
+
 func cloneSnapshot(s Snapshot) Snapshot {
 	cp := s
+	cp.Definition.Metadata = cloneMetadata(s.Definition.Metadata)
 	cp.Definition.Spec = CloneBytes(s.Definition.Spec)
 	return cp
 }

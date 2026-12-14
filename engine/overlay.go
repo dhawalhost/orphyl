@@ -35,10 +35,13 @@ func ValidateOverlayEnvelope(ov Overlay) error {
 	if err := validateIdentifier(ov.Metadata.Version, "overlay metadata.version", CodeOverlayInvalid, artifact, "/metadata/version"); err != nil {
 		return err
 	}
+	if err := validateMetadataMaps(CodeOverlayInvalid, artifact, ov.Metadata); err != nil {
+		return err
+	}
 	if ov.Metadata.Version == "latest" {
 		return newError(CodeOverlayInvalid, artifact, "/metadata/version", "overlay version \"latest\" is not allowed")
 	}
-	if err := ov.Spec.Target.Validate(artifact, "/spec/target"); err != nil {
+	if err := ov.Spec.Target.ValidateAny(artifact, "/spec/target"); err != nil {
 		return err
 	}
 	if len(ov.Spec.Scope) == 0 {

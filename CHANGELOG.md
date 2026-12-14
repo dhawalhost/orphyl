@@ -4,6 +4,13 @@ All notable changes to Orphyl are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to `v0.x` semantic versioning while in Public Preview / Beta prior to the `v1.0.0` API lock.
 
+## [0.6.0] - 2026-12-14
+
+- Added opt-in per-Kind versioning (`Kind.Spec.Versioning`: `"strict"` default vs. `"unversioned"`) allowing leaf Definitions to omit `metadata.version` and update atomically in place without cascading version bumps across parent models.
+- Added `engine.ParseAnyReference`, `Reference.ValidateAny`, unversioned target support in `BuildGraph`, `Resolver`, overlays, and `PinDefinitionReferences`, duplicate unversioned definition detection in `pack.LoadDir`, and `ParseAnyReference` support in `cmd/orphyl`.
+- Added content-addressed immutable release bundles (`engine.FreezeBundle`, `engine.VerifyBundle`, `Bundle.Reader`) to capture unversioned dependencies cleanly at release boundaries.
+- Added polymorphic reference rules (`ReferenceRule.TargetKinds` and `"*"` wildcard), optional `Metadata.Labels` / `Metadata.Annotations`, recursive graph expansion (`engine.Materialize` with remapped RFC 6901 provenance), and reverse impact analysis (`engine.FindDependents`, `DefinitionStore.FindDependents`).
+
 ## [0.5.2] - 2026-12-13
 
 - Repositioned living documentation (`README.md`, `docs/status.md`, `docs/core-architecture.md`, `docs/spec-v0.md`) from prototype framing to `v0.5` Public Preview / Beta.

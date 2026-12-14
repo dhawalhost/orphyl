@@ -37,7 +37,7 @@ func extractReferencesAll(kind Kind, artifact string, specJSON []byte) ([]Extrac
 		if rules[i].Path != rules[j].Path {
 			return rules[i].Path < rules[j].Path
 		}
-		return rules[i].TargetKind < rules[j].TargetKind
+		return rules[i].sortKey() < rules[j].sortKey()
 	})
 
 	var extracted []ExtractedReference
@@ -65,12 +65,12 @@ func extractReferencesAll(kind Kind, artifact string, specJSON []byte) ([]Extrac
 				errs = append(errs, asEngineErrors(err, CodeRefMalformed, artifact, m.path)...)
 				continue
 			}
-			if ref.Kind != rule.TargetKind {
+			if !rule.AllowsKind(ref.Kind) {
 				errs = append(errs, newError(
 					CodeRefWrongKind,
 					artifact,
 					m.path,
-					fmt.Sprintf("expected reference target kind %q, got %q", rule.TargetKind, ref.Kind),
+					fmt.Sprintf("expected reference target kind %q, got %q", rule.AllowedKindsSummary(), ref.Kind),
 				))
 				continue
 			}
@@ -136,9 +136,17 @@ func parseRefObject(artifact, path string, val any) (Reference, error) {
 
 	kindVal, okK := m["kind"].(string)
 	idVal, okI := m["id"].(string)
-	verVal, okV := m["version"].(string)
-	if !okK || !okI || !okV {
-		return Reference{}, newError(CodeRefMalformed, artifact, path, "reference object must have string fields kind, id, and version")
+	if !okK || !okI {
+		return Reference{}, newError(CodeRefMalformed, artifact, path, "reference object must have string fields kind and id")
+	}
+
+	var verVal string
+	if rawVer, hasVer := m["version"]; hasVer && rawVer != nil {
+		v, okV := rawVer.(string)
+		if !okV {
+			return Reference{}, newError(CodeRefMalformed, artifact, path, "reference object field version must be a string")
+		}
+		verVal = v
 	}
 
 	ref := Reference{
@@ -146,7 +154,7 @@ func parseRefObject(artifact, path string, val any) (Reference, error) {
 		ID:      idVal,
 		Version: verVal,
 	}
-	if err := ref.Validate(artifact, path); err != nil {
+	if err := ref.ValidateAny(artifact, path); err != nil {
 		return Reference{}, err
 	}
 	return ref, nil
@@ -162,26 +170,45 @@ func ValidateReferences(store SnapshotReader, registry *KindRegistry, snap Snaps
 	if err != nil {
 		return nil, err
 	}
-	return validateReferencesForSpec(store, kind, snap.Definition.Ref().String(), snap.Definition.Spec)
+	return validateReferencesForSpec(store, registry, kind, snap.Definition.Ref().String(), snap.Definition.Spec)
 }
 
-func validateReferencesForSpec(store SnapshotReader, kind Kind, artifact string, spec []byte) ([]Reference, error) {
-	refs, errs := validateReferencesForSpecAll(store, kind, artifact, spec)
+func validateReferencesForSpec(store SnapshotReader, registry *KindRegistry, kind Kind, artifact string, spec []byte) ([]Reference, error) {
+	refs, errs := validateReferencesForSpecAll(store, registry, kind, artifact, spec)
 	if len(errs) > 0 {
 		return nil, errs[0]
 	}
 	return refs, nil
 }
 
-func validateReferencesForSpecAll(store SnapshotReader, kind Kind, artifact string, spec []byte) ([]Reference, []*Error) {
+func validateReferencesForSpecAll(store SnapshotReader, registry *KindRegistry, kind Kind, artifact string, spec []byte) ([]Reference, []*Error) {
 	extracted, errs := extractReferencesAll(kind, artifact, spec)
 
 	seen := make(map[string]bool)
 	var refs []Reference
 	for _, ex := range extracted {
 		target := ex.Reference
+		targetUnversioned := registry != nil && registry.IsUnversionedKind(target.Kind)
+		if targetUnversioned && target.Version != "" {
+			errs = append(errs, newError(
+				CodeRefInvalidVersion,
+				artifact,
+				ex.Path,
+				fmt.Sprintf("target kind %q is unversioned; reference must omit version", target.Kind),
+			))
+			continue
+		}
+		if !targetUnversioned && target.Version == "" {
+			errs = append(errs, newError(
+				CodeRefMalformed,
+				artifact,
+				ex.Path,
+				fmt.Sprintf("target kind %q requires an exact version in reference", target.Kind),
+			))
+			continue
+		}
 		if _, err := store.Get(target); err != nil {
-			if store.HasLogicalID(target.Kind, target.ID) {
+			if !target.IsUnversioned() && store.HasLogicalID(target.Kind, target.ID) {
 				errs = append(errs, newError(
 					CodeRefWrongVersion,
 					artifact,

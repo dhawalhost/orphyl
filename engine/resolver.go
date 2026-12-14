@@ -86,7 +86,7 @@ func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (Res
 			if err != nil {
 				return ResolvedGraph{}, err
 			}
-			if _, err := validateReferencesForSpec(r.store, kind, snap.Definition.Ref().String(), effectiveSpec); err != nil {
+			if _, err := validateReferencesForSpec(r.store, r.registry, kind, snap.Definition.Ref().String(), effectiveSpec); err != nil {
 				return ResolvedGraph{}, err
 			}
 			if err := r.registry.ValidateSpec(snap.Definition.Kind, snap.KindVersion, snap.Definition.Ref().String(), effectiveSpec); err != nil {
@@ -102,7 +102,7 @@ func (r *Resolver) Resolve(root Reference, scope Scope, overlays []Overlay) (Res
 		effDef := Definition{
 			APIVersion: snap.Definition.APIVersion,
 			Kind:       snap.Definition.Kind,
-			Metadata:   snap.Definition.Metadata,
+			Metadata:   cloneMetadata(snap.Definition.Metadata),
 			Spec:       effectiveSpec,
 		}
 		resolvedDefs[key] = ResolvedDefinition{

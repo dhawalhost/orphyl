@@ -1,6 +1,6 @@
 # Orphyl Core Engine Architecture
 
-> **Status:** v0.5 Public Preview / Beta (specification remains provisional on `v0.x` until the `v1.0` lock). Source of truth follows repository code & tests first, then [status.md](status.md), then [handoff.md](handoff.md).
+> **Status:** Public Preview / Beta (`v0.x`) — specification remains provisional on `v0.x` until the `v1.0` lock. Source of truth follows repository code & tests first, then [status.md](status.md), then [handoff.md](handoff.md).
 
 ## 1. Purpose & Standalone Boundary
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dhawalhost/orphyl/engine"
+	"github.com/dhawalhost/orphyl/pack"
 )
 
 func runCLI(t *testing.T, stdin string, args ...string) (int, string, string) {
@@ -350,6 +351,92 @@ func TestCLIStudioValidationErrors(t *testing.T) {
 	}
 	if code, _, _ := runCLI(t, "", "studio", "--pack", filepath.Join(t.TempDir(), "missing")); code != 1 {
 		t.Fatalf("expected error for missing pack dir, got code=%d", code)
+	}
+}
+
+func TestCLIUnversionedPackAndDuplicateDetection(t *testing.T) {
+	packDir := t.TempDir()
+	for _, sub := range []string{"kinds", "definitions"} {
+		if err := os.MkdirAll(filepath.Join(packDir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeJSONFile := func(rel, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(packDir, rel), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeJSONFile("kinds/field.json", `{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": { "id": "field", "version": "1.0.0" },
+  "spec": {
+    "versioning": "unversioned",
+    "schema": {
+      "type": "object",
+      "required": ["label"],
+      "properties": { "label": { "type": "string" } }
+    }
+  }
+}`)
+	writeJSONFile("kinds/model.json", `{
+  "apiVersion": "config/v1",
+  "kind": "Kind",
+  "metadata": { "id": "model", "version": "1.0.0" },
+  "spec": {
+    "schema": {
+      "type": "object",
+      "required": ["field"],
+      "properties": { "field": { "type": "object" } }
+    },
+    "references": [
+      { "path": "/field", "target_kind": "field", "required": true }
+    ]
+  }
+}`)
+	writeJSONFile("definitions/email_field.json", `{
+  "apiVersion": "config/v1",
+  "kind": "field",
+  "metadata": { "id": "email", "kindVersion": "1.0.0" },
+  "spec": { "label": "Email" }
+}`)
+	writeJSONFile("definitions/signup_model.json", `{
+  "apiVersion": "config/v1",
+  "kind": "model",
+  "metadata": { "id": "signup", "version": "1.0.0", "kindVersion": "1.0.0" },
+  "spec": { "field": { "kind": "field", "id": "email" } }
+}`)
+
+	if code, stdout, stderr := runCLI(t, "", "validate", "--pack", packDir); code != 0 {
+		t.Fatalf("validate failed (code=%d): %s", code, stderr)
+	} else if res := decodeMap(t, stdout); res["status"] != "valid" {
+		t.Fatalf("unexpected validate status: %v", res)
+	}
+
+	if code, stdout, stderr := runCLI(t, "", "graph", "--pack", packDir, "--root", "field/email"); code != 0 {
+		t.Fatalf("graph unversioned root failed (code=%d): %s", code, stderr)
+	} else if res := decodeMap(t, stdout); res["root"] != "field/email" {
+		t.Fatalf("unexpected graph root: %v", res["root"])
+	}
+
+	if code, stdout, stderr := runCLI(t, "", "resolve", "--pack", packDir, "--root", "model/signup@1.0.0"); code != 0 {
+		t.Fatalf("resolve failed (code=%d): %s", code, stderr)
+	} else if !strings.Contains(stdout, `"field/email"`) {
+		t.Fatalf("expected unversioned dependency field/email in resolved output: %s", stdout)
+	}
+
+	// Duplicate unversioned definition file in the same pack must be rejected by pack.LoadDir.
+	writeJSONFile("definitions/email_field_dup.json", `{
+  "apiVersion": "config/v1",
+  "kind": "field",
+  "metadata": { "id": "email", "kindVersion": "1.0.0" },
+  "spec": { "label": "Duplicate Email" }
+}`)
+	if _, err := pack.LoadDir(packDir); err == nil || !strings.Contains(err.Error(), "duplicate definition field/email") {
+		t.Fatalf("expected duplicate unversioned definition error, got %v", err)
 	}
 }
 

@@ -51,11 +51,17 @@ func LoadDir(dir string) (*LoadedPack, error) {
 	if err != nil {
 		return nil, err
 	}
+	seenDefs := make(map[string]string, len(defFiles))
 	for _, f := range defFiles {
 		var d engine.Definition
 		if err := decodeStrictFile(f, &d); err != nil {
 			return nil, fmt.Errorf("load definition %s: %w", f, err)
 		}
+		defKey := d.Ref().String()
+		if prevFile, dup := seenDefs[defKey]; dup {
+			return nil, fmt.Errorf("load definition %s: duplicate definition %s (already loaded from %s)", f, defKey, prevFile)
+		}
+		seenDefs[defKey] = f
 		snap, err := store.Put(d)
 		if err != nil {
 			return nil, fmt.Errorf("store definition %s: %w", f, err)

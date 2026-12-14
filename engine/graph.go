@@ -14,13 +14,23 @@ type DependencyGraph struct {
 	Dependencies []Reference
 }
 
+func validateRootRef(registry *KindRegistry, root Reference) error {
+	if registry != nil && registry.IsUnversionedKind(root.Kind) {
+		if root.Version != "" {
+			return newError(CodeRefInvalidVersion, root.String(), "", fmt.Sprintf("root kind %q is unversioned; reference must omit version", root.Kind))
+		}
+		return root.ValidateAny(root.String(), "")
+	}
+	return root.Validate(root.String(), "")
+}
+
 // BuildGraph traverses references starting from root, validates all targets and cycle-freedom,
 // and computes a deterministic topological dependency order (dependencies before dependents).
 func BuildGraph(store SnapshotReader, registry *KindRegistry, root Reference) (*DependencyGraph, error) {
 	if isNilSnapshotReader(store) || registry == nil {
 		return nil, newError(CodeDefInvalid, root.String(), "", "graph builder requires non-nil store and registry")
 	}
-	if err := root.Validate(root.String(), ""); err != nil {
+	if err := validateRootRef(registry, root); err != nil {
 		return nil, err
 	}
 
@@ -124,7 +134,7 @@ func ValidateGraphAll(store SnapshotReader, registry *KindRegistry, root Referen
 	if isNilSnapshotReader(store) || registry == nil {
 		return []*Error{newError(CodeDefInvalid, root.String(), "", "graph builder requires non-nil store and registry")}
 	}
-	if err := root.Validate(root.String(), ""); err != nil {
+	if err := validateRootRef(registry, root); err != nil {
 		return asEngineErrors(err, CodeRefMalformed, root.String(), "")
 	}
 
@@ -180,7 +190,7 @@ func ValidateGraphAll(store SnapshotReader, registry *KindRegistry, root Referen
 		stack = append(stack, key)
 		nodes[key] = snap
 
-		deps, refErrs := validateReferencesForSpecAll(store, kind, key, snap.Definition.Spec)
+		deps, refErrs := validateReferencesForSpecAll(store, registry, kind, key, snap.Definition.Spec)
 		errs = append(errs, refErrs...)
 
 		for _, dep := range deps {

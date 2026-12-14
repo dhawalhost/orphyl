@@ -38,7 +38,7 @@ func PinDefinitionReferences(registry *KindRegistry, def Definition, resolveVers
 			if rules[i].Path != rules[j].Path {
 				return rules[i].Path < rules[j].Path
 			}
-			return rules[i].TargetKind < rules[j].TargetKind
+			return rules[i].sortKey() < rules[j].sortKey()
 		})
 
 		for _, rule := range rules {
@@ -63,19 +63,6 @@ func PinDefinitionReferences(registry *KindRegistry, def Definition, resolveVers
 					return Definition{}, newError(CodeRefMalformed, artifact, match.path, "reference must be a JSON object")
 				}
 
-				if verRaw, hasVer := refMap["version"]; hasVer && verRaw != nil {
-					verStr, isStr := verRaw.(string)
-					if !isStr {
-						return Definition{}, newError(CodeRefMalformed, artifact, match.path, "reference version must be a string")
-					}
-					if verStr == "latest" {
-						return Definition{}, newError(CodeRefInvalidVersion, artifact, match.path, "reference version \"latest\" is not allowed; exact version required")
-					}
-					if strings.TrimSpace(verStr) != "" {
-						continue
-					}
-				}
-
 				kindVal, okK := refMap["kind"].(string)
 				idVal, okI := refMap["id"].(string)
 				if !okK || !okI {
@@ -87,8 +74,34 @@ func PinDefinitionReferences(registry *KindRegistry, def Definition, resolveVers
 				if err := validateIdentifier(idVal, "id", CodeRefMalformed, artifact, match.path); err != nil {
 					return Definition{}, err
 				}
-				if kindVal != rule.TargetKind {
-					return Definition{}, newError(CodeRefWrongKind, artifact, match.path, fmt.Sprintf("expected reference target kind %q, got %q", rule.TargetKind, kindVal))
+				if !rule.AllowsKind(kindVal) {
+					return Definition{}, newError(CodeRefWrongKind, artifact, match.path, fmt.Sprintf("expected reference target kind %q, got %q", rule.AllowedKindsSummary(), kindVal))
+				}
+
+				if registry.IsUnversionedKind(kindVal) {
+					if verRaw, hasVer := refMap["version"]; hasVer && verRaw != nil {
+						verStr, isStr := verRaw.(string)
+						if !isStr {
+							return Definition{}, newError(CodeRefMalformed, artifact, match.path, "reference version must be a string")
+						}
+						if verStr != "" {
+							return Definition{}, newError(CodeRefInvalidVersion, artifact, match.path, fmt.Sprintf("target kind %q is unversioned; reference must omit version", kindVal))
+						}
+					}
+					continue
+				}
+
+				if verRaw, hasVer := refMap["version"]; hasVer && verRaw != nil {
+					verStr, isStr := verRaw.(string)
+					if !isStr {
+						return Definition{}, newError(CodeRefMalformed, artifact, match.path, "reference version must be a string")
+					}
+					if verStr == "latest" {
+						return Definition{}, newError(CodeRefInvalidVersion, artifact, match.path, "reference version \"latest\" is not allowed; exact version required")
+					}
+					if strings.TrimSpace(verStr) != "" {
+						continue
+					}
 				}
 
 				resolvedVer, err := resolveVersion(kindVal, idVal)
@@ -187,6 +200,7 @@ func BindOverlayTargets(overlays []Overlay, resolveVersion VersionResolver) ([]O
 
 func cloneOverlay(ov Overlay) Overlay {
 	cp := ov
+	cp.Metadata = cloneMetadata(ov.Metadata)
 	cp.Spec.Scope = ov.Spec.Scope.Clone()
 	cp.Spec.Changes = CloneBytes(ov.Spec.Changes)
 	return cp

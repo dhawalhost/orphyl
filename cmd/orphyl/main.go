@@ -169,7 +169,7 @@ func (a *cliApp) runGraph(args []string) error {
 		return fmt.Errorf("--pack and --root are required")
 	}
 
-	root, err := engine.ParseReference(*rootStr)
+	root, err := engine.ParseAnyReference(*rootStr)
 	if err != nil {
 		return err
 	}
@@ -225,7 +225,7 @@ func (a *cliApp) runResolve(args []string) error {
 	if err != nil {
 		return err
 	}
-	root, err := engine.ParseReference(*rootStr)
+	root, err := engine.ParseAnyReference(*rootStr)
 	if err != nil {
 		return err
 	}
@@ -270,13 +270,13 @@ func (a *cliApp) runDiff(args []string) error {
 	if err != nil {
 		return err
 	}
-	beforeRoot, err := engine.ParseReference(*beforeRootStr)
+	beforeRoot, err := engine.ParseAnyReference(*beforeRootStr)
 	if err != nil {
 		return err
 	}
 	afterRoot := beforeRoot
 	if *afterRootStr != "" {
-		afterRoot, err = engine.ParseReference(*afterRootStr)
+		afterRoot, err = engine.ParseAnyReference(*afterRootStr)
 		if err != nil {
 			return err
 		}
@@ -545,7 +545,7 @@ func (a *cliApp) execGraphInputFlags(
 	if err != nil {
 		return err
 	}
-	root, err := engine.ParseReference(rootStr)
+	root, err := engine.ParseAnyReference(rootStr)
 	if err != nil {
 		return err
 	}

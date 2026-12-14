@@ -8,19 +8,19 @@
 
 # Orphyl
 
-*Definitions. Composed.*
+_Definitions. Composed._
 
 **Orphyl** is a definition graph engine for building complex, connected, versioned, and safely customizable application configurations.
 
 Orphyl makes complex application definitions reusable, connected, versioned, safely customizable, and explainable—without forcing applications to build that infrastructure themselves.
 
-> **Status:** v0.5 Public Preview / Beta — embeddable Go engine and modular Layer 2 runtimes; Go API and JSON spec remain provisional on `v0.x` until the `v1.0` lock. See [CHANGELOG.md](CHANGELOG.md) and [docs/status.md](docs/status.md).
+> **Status:** Public Preview / Beta (`v0.x`) — embeddable Go engine and modular Layer 2 runtimes; Go API and JSON spec remain provisional on `v0.x` until the `v1.0` lock. See [CHANGELOG.md](CHANGELOG.md) and [docs/status.md](docs/status.md).
 
 ## Capabilities
 
-- **Pack-driven Kind registration** (`KindRegistry`): JSON Schema (Draft 2020-12) compilation, external `$ref` blocking, reference rules, override policies, and multi-version Kind coexistence.
-- **Immutable Definition snapshots** (`DefinitionStore`): Exact `kind/id@version` identity, canonical SHA-256 content hash, and required explicit Kind schema version pinning (`metadata.kindVersion`).
-- **Typed References & Dependency Graph** (`BuildGraph`): Exact version reference validation, cycle detection with cycle path reporting, and deterministic topological dependency order.
+- **Pack-driven Kind registration** (`KindRegistry`): JSON Schema (Draft 2020-12) compilation, external `$ref` blocking, single/polymorphic reference rules (`target_kind`, `target_kinds`, `"*"`), override policies, opt-in per-Kind versioning (`"strict"` default vs. `"unversioned"`), metadata `labels`/`annotations`, and multi-version Kind coexistence.
+- **Definition snapshots & Release Bundles** (`DefinitionStore`, `FreezeBundle`): Strict `kind/id@version` immutable snapshots (or atomic in-place updates for `"unversioned"` leaf Kinds), canonical SHA-256 content hashes, required explicit Kind schema version pinning (`metadata.kindVersion`), and self-contained immutable `Bundle` snapshots (`VerifyBundle`, `Bundle.Reader`).
+- **Typed References, Graph Materialization, & Impact Analysis** (`BuildGraph`, `Materialize`, `FindDependents`): Exact/unversioned/polymorphic reference validation, cycle detection with cycle path reporting, deterministic topological order, recursive nested-tree expansion with remapped provenance (`Materialize`), and direct/transitive reverse impact lookups (`FindDependents`).
 - **Constrained Overlay Composition** (`Resolver`): Explicit scope-labeled overlays (`key=value` dimensions such as `tenant`, `environment`, `region`, `plan`; ordered per-target stacking), declared override points (`replace-scalar`, `map-entry-add-or-replace`, `map-entry-replace`, `array-entry-upsert`, `array-entry-replace` by `keyField`) with `min`/`max` bounds, opt-in `allowObjectValues`, and opt-in `allowRemove` (`{"$op": "remove"}`), atomic failure, and final schema + reference + constraint validation.
 - **Declarative Semantic Constraints, Multi-Error Reporting, & Go Validator Hooks** (`Kind.Spec.Constraints`, `RegisterValidator`, `ValidateDefinitionAll`, `ValidateGraphAll`): Domain-agnostic `sum-equals` (exact `big.Rat`), `unique-by`, `json-string`, intra-doc `member-of`, cross-definition `ref-member-of` rules (supporting `@keys` map-key sets), full multi-error collection (`ValidationErrors`), plus per-Kind pure Go and `expr` validator hooks.
 - **DB-Ready Lazy Resolution & Version Binding** (`SnapshotReader`, `NewCachedReader`, `PinDefinitionReferences`, `BindOverlayTargets`): Read-only graph resolution directly over external stores (Postgres/Mongo) without preloading, paired with explicit host-boundary version pinning.
@@ -173,7 +173,7 @@ go test -v ./...
 ## Documentation
 
 - [Core Engine Architecture](docs/core-architecture.md) — standalone Core (`engine/`, `pack/`, `cmd/orphyl/`) boundaries, package map, resolution pipeline, determinism guarantees, and deltas vs. the original handoff.
-- [Platform & Capabilities Architecture](docs/platform-architecture.md) — planned modular platform layers built *on top of* Core (Dynamic UI, Rules/Decisions, Expressions, Templates, Transforms, Workflows, Registry/Control Plane).
+- [Platform & Capabilities Architecture](docs/platform-architecture.md) — planned modular platform layers built _on top of_ Core (Dynamic UI, Rules/Decisions, Expressions, Templates, Transforms, Workflows, Registry/Control Plane).
 - [Open-Core Architecture & SaaS Boundary](docs/open-core-architecture.md) — two-repo separation between open-source `orphyl` and a closed-source Layer 3 SaaS Control Plane, extension seams, and multi-tenant execution guardrails.
 - [Provisional v0 Specification](docs/spec-v0.md) — envelope schemas, typed references, overlay rules, effective provenance, and complete error code reference.
 - [Pack Authoring Guide](docs/pack-authoring.md) — pack layout, authoring Kinds/Definitions/Overlays, and troubleshooting.

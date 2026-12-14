@@ -1,6 +1,6 @@
 # Orphyl — Project Status
 
-> **Status:** v0.5 Public Preview / Beta (specification remains provisional on `v0.x` until the `v1.0` lock).
+> **Status:** Public Preview / Beta (`v0.x`) — specification remains provisional on `v0.x` until the `v1.0` lock.
 
 ## Source-of-Truth Order
 
@@ -122,7 +122,18 @@ If repository code and `docs/handoff.md` conflict, identify the conflict explici
 ### 20. v0.5 Public Preview / Beta Readiness & Hardening
 - Applied Orphyl Studio UI branding, self-hosted Montserrat fonts, and README header assets (`docs/assets/`) while separating the full brand kit outside the open-source repository (`v0.5.1`).
 - Repositioned living documentation (`README.md`, `docs/status.md`, `docs/core-architecture.md`, `docs/spec-v0.md`) from prototype framing to **v0.5 Public Preview / Beta** and added [CHANGELOG.md](../CHANGELOG.md).
-- Added CLI unit and end-to-end test suite in `cmd/orphyl/main_test.go` and Go fuzz tests for untrusted-input parsers in `expr/fuzz_test.go`, `template/fuzz_test.go`, and `engine/fuzz_test.go`.
+- Added CLI unit and end-to-end test suite in `cmd/orphyl/main_test.go` and Go fuzz tests for untrusted-input parsers in `expr/fuzz_test.go`, `template/fuzz_test.go`, and `engine/fuzz_test.go` (`v0.5.2`).
+
+### 21. Opt-In Per-Kind Versioning & Immutable Release Bundles
+- Added optional `Kind.Spec.Versioning` (`"strict"` default vs. `"unversioned"`) in `engine/` so leaf/building-block Kinds (e.g., fields, sections, variables, submodels) can omit `metadata.version` and update atomically in place while root models remain strictly versioned.
+- Added `engine.ParseAnyReference`, `Reference.ValidateAny`, `KindRegistry.IsUnversionedKind`, unversioned reference/overlay validation, `PinDefinitionReferences` passthrough for unversioned targets, duplicate unversioned definition rejection in `pack.LoadDir`, and `ParseAnyReference` CLI root parsing.
+- Added content-addressed release bundles (`FreezeBundle`, `VerifyBundle`, `Bundle.Reader`) in `engine/bundle.go` so frozen releases capture exact unversioned leaf states immutably while live leaves continue to evolve.
+
+### 22. Core Flexibility & Graph Ergonomics
+- Added polymorphic references (`ReferenceRule.TargetKinds` and `"*"` wildcard) in `engine/` so a single field or array can reference multiple allowed Kind types.
+- Added optional `Metadata.Labels` and `Metadata.Annotations` with deterministic validation and deep-cloning across `Kind`, `Definition`, `Overlay`, `ResolvedGraph`, and `Bundle`.
+- Added pure recursive tree expansion (`engine.Materialize` with `MaxDepth`, `IncludeKinds`, `ExcludeKinds`, `RefAnnotationKey`, and remapped RFC 6901 provenance) in `engine/materialize.go`.
+- Added reverse-dependency / blast-radius analysis (`engine.FindDependents` and `DefinitionStore.FindDependents`) in `engine/impact.go`.
 
 ---
 

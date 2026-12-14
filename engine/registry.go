@@ -18,14 +18,16 @@ type registeredKind struct {
 
 // KindRegistry stores pack-defined Kind declarations indexed by (id, version).
 type KindRegistry struct {
-	mu      sync.RWMutex
-	entries map[string]registeredKind
+	mu             sync.RWMutex
+	entries        map[string]registeredKind
+	kindVersioning map[string]bool
 }
 
 // NewKindRegistry creates an empty KindRegistry.
 func NewKindRegistry() *KindRegistry {
 	return &KindRegistry{
-		entries: make(map[string]registeredKind),
+		entries:        make(map[string]registeredKind),
+		kindVersioning: make(map[string]bool),
 	}
 }
 
@@ -50,16 +52,26 @@ func (r *KindRegistry) Register(kind Kind) error {
 	if kind.Metadata.Version == "latest" {
 		return newError(CodeKindInvalid, kind.Ref().String(), "/metadata/version", "kind version \"latest\" is not allowed")
 	}
-	if kind.Metadata.ID == KindType || kind.Metadata.ID == OverlayType {
+	if kind.Metadata.ID == KindType || kind.Metadata.ID == OverlayType || kind.Metadata.ID == BundleType {
 		return newError(CodeKindInvalid, kind.Ref().String(), "/metadata/id", fmt.Sprintf("reserved kind id %q", kind.Metadata.ID))
+	}
+	if err := validateMetadataMaps(CodeKindInvalid, kind.Ref().String(), kind.Metadata); err != nil {
+		return err
+	}
+	if kind.Spec.Versioning != "" && kind.Spec.Versioning != VersioningStrict && kind.Spec.Versioning != VersioningUnversioned {
+		return newError(CodeKindInvalid, kind.Ref().String(), "/spec/versioning", fmt.Sprintf("unsupported versioning mode %q; expected %q or %q", kind.Spec.Versioning, VersioningStrict, VersioningUnversioned))
 	}
 
 	key := kindKey(kind.Metadata.ID, kind.Metadata.Version)
 	r.mu.RLock()
 	_, exists := r.entries[key]
+	existingMode, hasMode := r.kindVersioning[kind.Metadata.ID]
 	r.mu.RUnlock()
 	if exists {
 		return newError(CodeKindAlreadyExists, kind.Ref().String(), "", fmt.Sprintf("kind %s@%s is already registered", kind.Metadata.ID, kind.Metadata.Version))
+	}
+	if hasMode && existingMode != kind.IsUnversioned() {
+		return newError(CodeKindInvalid, kind.Ref().String(), "/spec/versioning", fmt.Sprintf("kind %q cannot mix strict and unversioned modes across versions", kind.Metadata.ID))
 	}
 
 	compiled, err := CompileSchema(kind.Metadata.ID, kind.Metadata.Version, kind.Spec.Schema)
@@ -129,11 +141,25 @@ func (r *KindRegistry) Register(kind Kind) error {
 	if _, exists := r.entries[key]; exists {
 		return newError(CodeKindAlreadyExists, kind.Ref().String(), "", fmt.Sprintf("kind %s@%s is already registered", kind.Metadata.ID, kind.Metadata.Version))
 	}
+	if existingMode, hasMode := r.kindVersioning[kind.Metadata.ID]; hasMode && existingMode != kind.IsUnversioned() {
+		return newError(CodeKindInvalid, kind.Ref().String(), "/spec/versioning", fmt.Sprintf("kind %q cannot mix strict and unversioned modes across versions", kind.Metadata.ID))
+	}
 	r.entries[key] = registeredKind{
 		kind:     cloned,
 		compiled: compiled,
 	}
+	r.kindVersioning[kind.Metadata.ID] = kind.IsUnversioned()
 	return nil
+}
+
+// IsUnversionedKind reports whether kindID is registered with versioning: "unversioned".
+func (r *KindRegistry) IsUnversionedKind(kindID string) bool {
+	if r == nil {
+		return false
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.kindVersioning[kindID]
 }
 
 func validateReferenceRule(artifact, pathPrefix string, rule ReferenceRule) ([]string, error) {
@@ -147,11 +173,43 @@ func validateReferenceRule(artifact, pathPrefix string, rule ReferenceRule) ([]s
 	if len(tokens) == 0 {
 		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/path", "reference rule path must point inside spec")
 	}
-	if err := validateIdentifier(rule.TargetKind, "reference rule target_kind", CodeKindInvalid, artifact, pathPrefix+"/target_kind"); err != nil {
-		return nil, err
+	if rule.TargetKind != "" && len(rule.TargetKinds) > 0 {
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix, "reference rule cannot set both target_kind and target_kinds")
 	}
-	if rule.TargetKind == KindType || rule.TargetKind == OverlayType {
-		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/target_kind", fmt.Sprintf("reference rule target_kind cannot be reserved meta-kind %q", rule.TargetKind))
+	if rule.TargetKind == "" && len(rule.TargetKinds) == 0 {
+		return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/target_kind", "reference rule requires target_kind or target_kinds")
+	}
+	if rule.TargetKind != "" {
+		if rule.TargetKind != "*" {
+			if err := validateIdentifier(rule.TargetKind, "reference rule target_kind", CodeKindInvalid, artifact, pathPrefix+"/target_kind"); err != nil {
+				return nil, err
+			}
+			if rule.TargetKind == KindType || rule.TargetKind == OverlayType || rule.TargetKind == BundleType {
+				return nil, newError(CodeKindInvalid, artifact, pathPrefix+"/target_kind", fmt.Sprintf("reference rule target_kind cannot be reserved meta-kind %q", rule.TargetKind))
+			}
+		}
+		return tokens, nil
+	}
+
+	seen := make(map[string]bool, len(rule.TargetKinds))
+	for i, tk := range rule.TargetKinds {
+		elemPath := fmt.Sprintf("%s/target_kinds/%d", pathPrefix, i)
+		if tk == "*" {
+			if len(rule.TargetKinds) > 1 {
+				return nil, newError(CodeKindInvalid, artifact, elemPath, "wildcard \"*\" in target_kinds cannot be combined with other kinds")
+			}
+			continue
+		}
+		if err := validateIdentifier(tk, "reference rule target_kinds entry", CodeKindInvalid, artifact, elemPath); err != nil {
+			return nil, err
+		}
+		if tk == KindType || tk == OverlayType || tk == BundleType {
+			return nil, newError(CodeKindInvalid, artifact, elemPath, fmt.Sprintf("reference rule target_kinds cannot include reserved meta-kind %q", tk))
+		}
+		if seen[tk] {
+			return nil, newError(CodeKindInvalid, artifact, elemPath, fmt.Sprintf("duplicate target_kinds entry %q", tk))
+		}
+		seen[tk] = true
 	}
 	return tokens, nil
 }
@@ -438,9 +496,16 @@ func (r *KindRegistry) List() []Kind {
 
 func cloneKind(k Kind) Kind {
 	cp := k
+	cp.Metadata = cloneMetadata(k.Metadata)
 	cp.Spec.Schema = CloneBytes(k.Spec.Schema)
 	if k.Spec.References != nil {
-		cp.Spec.References = append([]ReferenceRule(nil), k.Spec.References...)
+		cp.Spec.References = make([]ReferenceRule, len(k.Spec.References))
+		for i, r := range k.Spec.References {
+			cp.Spec.References[i] = r
+			if r.TargetKinds != nil {
+				cp.Spec.References[i].TargetKinds = append([]string(nil), r.TargetKinds...)
+			}
+		}
 	}
 	if k.Spec.Overrides != nil {
 		cp.Spec.Overrides = make([]OverrideRule, len(k.Spec.Overrides))

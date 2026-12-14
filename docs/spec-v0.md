@@ -26,7 +26,9 @@ All Orphyl artifacts share `apiVersion: "config/v1"` (`engine.APIVersionV1`).
 ```
 - `metadata.id` and `metadata.version` must be non-empty and must not contain `'/'`, `'@'`, or whitespace (`KIND_INVALID`).
 - `metadata.version` cannot be `"latest"`.
-- Reserved IDs `"Kind"` and `"Overlay"` are rejected (`KIND_INVALID`).
+- Optional `metadata.labels` (identifier keys, non-empty trimmed values) and `metadata.annotations` (non-whitespace keys, arbitrary string values) are supported across `Kind`, `Definition`, and `Overlay`.
+- Reserved IDs `"Kind"`, `"Overlay"`, and `"Bundle"` are rejected (`KIND_INVALID`).
+- `spec.versioning` (optional) accepts `"strict"` (default when omitted) or `"unversioned"` (`KIND_INVALID`). All versions of a given Kind ID must share the same `spec.versioning` mode.
 - Duplicate `(metadata.id, metadata.version)` registration is rejected (`KIND_ALREADY_EXISTS`).
 - Multiple versions of the same Kind ID (e.g., `1.0.0` and `2.0.0`) may coexist in `KindRegistry`.
 
@@ -43,17 +45,18 @@ All Orphyl artifacts share `apiVersion: "config/v1"` (`engine.APIVersionV1`).
   "spec": { }
 }
 ```
-- `kind` cannot be empty or a meta-kind (`"Kind"`, `"Overlay"`).
+- `kind` cannot be empty or a meta-kind (`"Kind"`, `"Overlay"`, `"Bundle"`).
 - `spec` must be a JSON object (`DEF_INVALID`).
-- `metadata.id`, `metadata.version`, and `metadata.kindVersion` are all **required**; none (including `kind`) may contain `'/'`, `'@'`, or whitespace, and `"latest"` is disallowed on both `version` and `kindVersion` (`DEF_MISSING_KIND_VERSION` / `DEF_INVALID`).
-- Canonical snapshot identity is `<kind>/<id>@<version>`.
+- `metadata.id` and `metadata.kindVersion` are always **required**; `metadata.version` is required for `"strict"` Kinds (default) and must be omitted for `"unversioned"` Kinds (`DEF_MISSING_KIND_VERSION` / `DEF_INVALID`). None (including `kind`) may contain `'/'`, `'@'`, or whitespace, and `"latest"` is disallowed on both `version` and `kindVersion`.
+- Canonical snapshot identity is `<kind>/<id>@<version>` for strict Kinds, or `<kind>/<id>` for unversioned Kinds.
 - Stored `Snapshot` records the canonicalized `Definition`, pinned `KindVersion`, and SHA-256 `ContentHash` of the canonicalized `Definition`.
-- Snapshots are immutable: storing the same `<kind>/<id>@<version>` again fails with `DEF_ALREADY_EXISTS`.
+- Strict snapshots are immutable: storing the same `<kind>/<id>@<version>` again fails with `DEF_ALREADY_EXISTS`. Unversioned definitions allow atomic in-place updates via `DefinitionStore.Put` without recording version history.
 
-### 1.3 `Reference`
-- **Object form** (inside `spec`): `{"kind": "<kind>", "id": "<id>", "version": "<version>"}`.
-- **Canonical string form**: `"<kind>/<id>@<version>"` (`engine.ParseReference`).
-- All three fields must be non-empty and free of `'/'`, `'@'`, and whitespace (`REF_MALFORMED`); `version: "latest"` is rejected (`REF_INVALID_VERSION`).
+### 1.3 `Reference` & `Bundle`
+- **Object form** (inside `spec`): `{"kind": "<kind>", "id": "<id>", "version": "<version>"}` for strict targets, or `{"kind": "<kind>", "id": "<id>"}` (omitting `version`) when the target Kind has `spec.versioning: "unversioned"`.
+- **Canonical string form**: `"<kind>/<id>@<version>"` (`engine.ParseReference`) or `"<kind>/<id>"` when unversioned (`engine.ParseAnyReference`).
+- Non-empty fields must be free of `'/'`, `'@'`, and whitespace (`REF_MALFORMED`); `version: "latest"` is rejected (`REF_INVALID_VERSION`). Referencing an unversioned Kind with a version returns `REF_INVALID_VERSION`, while referencing a strict Kind without a version returns `REF_MALFORMED`.
+- **Immutable Release Bundles (`Bundle`):** `engine.FreezeBundle(store, registry, root)` captures a validated dependency graph (including any unversioned leaves) into a self-contained, content-addressed `Bundle` (`VerifyBundle`, `Bundle.Reader`).
 
 ### 1.4 `Overlay`
 ```json
@@ -96,12 +99,12 @@ All Orphyl artifacts share `apiVersion: "config/v1"` (`engine.APIVersionV1`).
 
 ### 3.1 `ReferenceRule` (in `Kind.Spec.References`)
 - `path`: non-empty RFC 6901 JSON Pointer inside `spec` (e.g., `"/data_source"` or `"/steps/*/policy"`). Segment `"*"` matches every element of a JSON array. Duplicate or overlapping `ReferenceRule` paths are rejected at Kind registration (`KIND_INVALID`).
-- `target_kind`: required non-empty Kind ID expected at the referenced location; reserved meta-kinds (`"Kind"`, `"Overlay"`) are rejected (`KIND_INVALID`).
+- `target_kind` / `target_kinds`: expected Kind ID(s) at the referenced location—either a single `target_kind` (including `"*"` for any registered non-meta Kind) or a `target_kinds` slice for polymorphic references (cannot set both or mix with reserved meta-kinds `"Kind"`, `"Overlay"`, `"Bundle"`, `KIND_INVALID`).
 - `required`: if `true`, missing target path yields `REF_MALFORMED` (including any array element missing the reference field when `"*"` is used).
 
 ### 3.2 Reference Resolution & Graph Policy
-- Rules are evaluated in deterministic `(Path, TargetKind)` order.
-- Each matched value must be a valid `Reference` object whose `kind` matches `rule.target_kind` (`REF_WRONG_KIND`).
+- Rules are evaluated in deterministic `(Path, TargetKind/TargetKinds)` order.
+- Each matched value must be a valid `Reference` object whose `kind` satisfies `rule.AllowsKind(ref.Kind)` (`REF_WRONG_KIND`).
 - Exact lookup in `DefinitionStore`:
   - If `(kind, id, version)` exists → valid edge.
   - If `(kind, id)` exists with other versions → `REF_WRONG_VERSION`.
